@@ -1,21 +1,34 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { FaMoon, FaSun } from 'react-icons/fa';
 
+// The theme lives in localStorage. Reading it through useSyncExternalStore (instead of
+// copying it into state inside an effect) keeps every ThemeToggle on the page in sync —
+// Header.js renders one for desktop and one for mobile.
+const listeners = new Set();
+
+function subscribe(callback) {
+  listeners.add(callback);
+  window.addEventListener('storage', callback); // changes made in other tabs
+  return () => {
+    listeners.delete(callback);
+    window.removeEventListener('storage', callback);
+  };
+}
+
+const getSnapshot = () => localStorage.getItem('theme') || 'light';
+const getServerSnapshot = () => 'light';
+
 export default function ThemeToggle() {
-  const [theme, setTheme] = useState('light');
+  const theme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
   useEffect(() => {
-    const savedTheme = localStorage.getItem('theme') || 'light';
-    setTheme(savedTheme);
-    document.documentElement.classList.toggle('dark', savedTheme === 'dark');
-  }, []);
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+  }, [theme]);
 
   const toggleTheme = () => {
-    const newTheme = theme === 'light' ? 'dark' : 'light';
-    setTheme(newTheme);
-    localStorage.setItem('theme', newTheme);
-    document.documentElement.classList.toggle('dark', newTheme === 'dark');
+    localStorage.setItem('theme', theme === 'light' ? 'dark' : 'light');
+    listeners.forEach((listener) => listener());
   };
 
   return (
