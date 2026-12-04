@@ -29,7 +29,7 @@ export default function Document() {
         <meta property="og:title" content="Raihan's Portfolio" />
         <meta property="og:description" content="Raihan's Portfolio - ML | DL | LLMs | Curious Mind in the AI Space" />
         <meta property="og:type" content="website" />
-        <meta property="og:image" content="/images/profile.jpg" />
+        <meta property="og:image" content="/images/raihan_profile.jpg" />
         <link rel="icon" href="/favicon.ico" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="true" />

@@ -1,3 +1,5 @@
+import { FolderCode } from "lucide-react";
+
 export default function Projects() {
   const projects = [
     {
@@ -31,7 +33,6 @@ export default function Projects() {
       id: 4,
       title: "Classification-Based Approach for Predicting SmartphonePrice Categories",
       description:"Built machine learning models to classify smartphones into price segments using machine learning techniques. The project involved data preprocessing, feature engineering, and model evaluation to achieve high accuracy in predicting smartphone price categories.",
-      image: "/images/project3.jpg",
       technologies: ["scikit-learn", "Pandas", "NumPy", "Matplotlib", "Seaborn"],
       github: "https://github.com/SayanDasDev/smartphone_price_prediction/tree/main",
       // live: "https://your-weather-app.vercel.app"
@@ -90,13 +91,19 @@ export default function Projects() {
             >
               <div className="relative">
                 <div className="h-48 relative overflow-hidden rounded-t-2xl">
-                  {/* Project Image */}
-                  <img
-                    src={project.image}
-                    alt={project.title}
-                    className="w-full h-full object-cover"
-                  />
-                  
+                  {/* Project Image — placeholder when a project has no screenshot */}
+                  {project.image ? (
+                    <img
+                      src={project.image}
+                      alt={project.title}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-blue-100 to-purple-100 dark:from-gray-800 dark:to-gray-700">
+                      <FolderCode className="w-16 h-16 text-blue-500/70 dark:text-blue-300/70" aria-hidden="true" />
+                    </div>
+                  )}
+
                   {/* Gradient overlay */}
                   <div className="absolute inset-0"
                     style={{
