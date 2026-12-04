@@ -1,39 +1,33 @@
-// pages/index.js
-import Sidebar from '../components/Header'
-import About from '../components/About'
-import Education from '../components/Education'
-import Projects from '../components/Projects'
-import Contact from '../components/Contact'
-import Footer from '../components/Footer'
+import Head from 'next/head';
+import Header from '../components/Header';
+import About from '../components/About';
+import Education from '../components/Education';
+import Projects from '../components/Projects';
+import Contact from '../components/Contact';
+import Footer from '../components/Footer';
+import { SITE } from '../lib/site';
 
 export default function Home() {
   return (
-    <div className="bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-white transition-colors duration-300">
+    <>
+      <Head>
+        <title>{`${SITE.name} — ML, Deep Learning & LLMs`}</title>
+      </Head>
 
-      {/* ── DESKTOP: two-column grid ────────────────────────── */}
-      <div className="lg:flex lg:min-h-screen">
-
-        {/* LEFT — sticky sidebar */}
-        <div className="hidden lg:block lg:w-[320px] lg:flex-shrink-0">
-          <Sidebar />
-        </div>
-
-        {/* RIGHT — scrollable main content */}
-        <main className="flex-1 min-w-0">
-          <About />
-          <Education />
-          <Projects />
-          <Contact />
+      {/* Desktop: sticky sidebar on the left, scrolling content on the right.
+          Mobile: Header renders a fixed top bar and a profile block instead. */}
+      <div className="lg:flex">
+        <Header />
+        <main className="min-w-0 flex-1 px-5 sm:px-8 lg:px-16">
+          <div className="mx-auto max-w-3xl">
+            <About />
+            <Education />
+            <Projects />
+            <Contact />
+            <Footer />
+          </div>
         </main>
       </div>
-
-      {/* ── MOBILE: sidebar becomes a top bar ──────────────── */}
-      {/* The mobile bar is rendered inside Sidebar only on small screens */}
-      <div className="lg:hidden">
-        {/* Mobile Sidebar top bar is sticky inside the component itself */}
-      </div>
-
-      <Footer />
-    </div>
-  )
+    </>
+  );
 }
