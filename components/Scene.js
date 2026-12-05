@@ -1,5 +1,9 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { AGENT_RUN, AGENT_STEP, DEPTH_ID, HUBS, emit } from '../lib/events';
 
 // One fixed three.js scene behind the whole page, laid out as a journey into depth.
@@ -12,7 +16,13 @@ import { AGENT_RUN, AGENT_STEP, DEPTH_ID, HUBS, emit } from '../lib/events';
 // • The network's agents are faceted glass cores with orbiting rings, joined by curved
 //   links. Clicking one starts the simulated agent run; each AGENT_STEP sends a comet along
 //   the link between two agents, and the agent it reaches flashes.
-// • Dust lines the whole route, brightening and widening the view while you scroll fast.
+// • Dust lines the whole route; while you scroll fast the view widens and speed streaks rush
+//   past the camera.
+// • Each shape also gets a faint wireframe outline that fades in as it assembles.
+// • Dark mode on desktop adds a gentle bloom so rims, flashes and comets glow (the canvas is
+//   then opaque, painted in the page background colour).
+// • On desktop the view is shifted right by half the sidebar, so the scene is centred on the
+//   content rather than the window.
 //
 // Plain three.js, all per-frame work through refs and uniforms — React never re-renders.
 // Pauses while the tab is hidden. Reduced motion: no flight or swirl, the camera simply
@@ -39,14 +49,16 @@ const PALETTE = {
   dark: {
     bg: 0x09090b, node: 0x5eead4, hub: 0x2dd4bf, rim: 0x99f6e4, ring: 0x2dd4bf, pulse: 0xccfbf1,
     line: 0x2dd4bf, lineOpacity: 0.15, arcOpacity: 0.12, particle: 0x5eead4, accent: 0x67e8f9,
-    dust: 0x5eead4, dustOpacity: 0.55, additive: true,
+    dust: 0x5eead4, dustOpacity: 0.55, outlineOpacity: 0.22, additive: true, bloom: true,
   },
   light: {
     bg: 0xffffff, node: 0x0f766e, hub: 0x0d9488, rim: 0x0f766e, ring: 0x0f766e, pulse: 0x0f766e,
     line: 0x0f766e, lineOpacity: 0.2, arcOpacity: 0.16, particle: 0x0d9488, accent: 0x0e7490,
-    dust: 0x0f766e, dustOpacity: 0.4, additive: false,
+    dust: 0x0f766e, dustOpacity: 0.4, outlineOpacity: 0.3, additive: false, bloom: false,
   },
 };
+
+const SIDEBAR = 240; // px, the desktop sidebar's width (w-60 in Sidebar.js)
 
 const smoothstep = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -308,6 +320,54 @@ const FORMATIONS = {
   },
 };
 
+// A faint wireframe that matches each shape, so its silhouette stays crisp while the
+// particles swirl. The core also gets a glass sphere, echoing the agent cores in the hero.
+function buildOutline(name, lineMaterial, glassMaterial) {
+  const group = new THREE.Group();
+  const geometries = [];
+  const keep = (geometry) => {
+    geometries.push(geometry);
+    return geometry;
+  };
+  const curve = (fn, steps) => {
+    const pts = [];
+    for (let k = 0; k <= steps; k += 1) pts.push(fn(k / steps));
+    return keep(new THREE.BufferGeometry().setFromPoints(pts));
+  };
+  const TAU = Math.PI * 2;
+
+  if (name === 'layers') {
+    [1.8, 2.4, 2.9, 2.4, 1.8].forEach((r, l) => {
+      group.add(new THREE.Line(curve((t) => new THREE.Vector3((l - 2) * 2.1, Math.cos(t * TAU) * r, Math.sin(t * TAU) * r), 72), lineMaterial));
+    });
+  } else if (name === 'chain') {
+    const source = new THREE.BoxGeometry(1.4, 1.4, 1.4);
+    const box = keep(new THREE.EdgesGeometry(source));
+    source.dispose();
+    const links = [];
+    for (let b = 0; b < 5; b += 1) {
+      const cube = new THREE.LineSegments(box, lineMaterial);
+      cube.position.set((b - 2) * 2.5, (b - 2) * 0.45, 0);
+      group.add(cube);
+      if (b < 4) links.push(new THREE.Vector3((b - 2) * 2.5 + 0.7, (b - 2) * 0.45 + 0.13, 0), new THREE.Vector3((b - 1) * 2.5 - 0.7, (b - 1) * 0.45 - 0.13, 0));
+    }
+    group.add(new THREE.LineSegments(keep(new THREE.BufferGeometry().setFromPoints(links)), lineMaterial));
+  } else if (name === 'sphere') {
+    const source = new THREE.IcosahedronGeometry(3.62, 1);
+    group.add(new THREE.LineSegments(keep(new THREE.EdgesGeometry(source)), lineMaterial));
+    source.dispose();
+  } else if (name === 'helix') {
+    [0, Math.PI].forEach((phase) => {
+      group.add(new THREE.Line(curve((t) => new THREE.Vector3(Math.cos(t * TAU * 2 + phase) * 1.8, (t - 0.5) * 9, Math.sin(t * TAU * 2 + phase) * 1.8), 160), lineMaterial));
+    });
+  } else if (name === 'core') {
+    group.add(new THREE.Line(curve((t) => new THREE.Vector3(Math.cos(t * TAU) * 3.3, Math.sin(t * TAU) * 3.3 * 0.35, Math.sin(t * TAU) * 3.3 * 0.9), 120), lineMaterial));
+    group.add(new THREE.Line(curve((t) => new THREE.Vector3(Math.cos(t * TAU) * 2.2, Math.sin(t * TAU) * 2.2 * 0.9, -Math.sin(t * TAU) * 2.2 * 0.4), 120), lineMaterial));
+    group.add(new THREE.Mesh(keep(new THREE.IcosahedronGeometry(1.05, 3)), glassMaterial));
+  }
+  return { group, geometries };
+}
+
 // Where the camera should be (in sections, e.g. 2.4) for the current scroll position. It
 // holds on a section while you read the first part of it, then flies to the next one.
 function scrollDepth() {
@@ -387,6 +447,20 @@ export default function Scene() {
       g.setAttribute('aAlpha', new THREE.BufferAttribute(new Float32Array(count), 1));
       return g;
     };
+    const glassMaterials = [];
+    const coreMaterial = () => {
+      const material = transparent(
+        new THREE.ShaderMaterial({
+          uniforms: { uColor: { value: new THREE.Color() }, uRim: { value: new THREE.Color() }, uOpacity: { value: 1 }, uFlash: { value: 0 } },
+          vertexShader: CORE_VERTEX,
+          fragmentShader: CORE_FRAGMENT,
+          transparent: true,
+          depthWrite: false,
+        }),
+      );
+      glassMaterials.push(material);
+      return material;
+    };
     const glowPoints = (geometry, material, parent) => {
       const points = new THREE.Points(geometry, material);
       points.frustumCulled = false;
@@ -423,34 +497,27 @@ export default function Scene() {
     const nodeMaterial = glowMaterial();
     glowPoints(nodeGeometry, nodeMaterial, network);
 
-    // Curved links between every pair of agents; messages travel along them
-    const curves = {};
-    const ARC_SEGMENTS = 28;
-    const arcPairs = [];
-    for (let i = 0; i < HUBS.length; i += 1) for (let j = i + 1; j < HUBS.length; j += 1) arcPairs.push([i, j]);
-    const arcPositions = new Float32Array(arcPairs.length * ARC_SEGMENTS * 6);
-    arcPairs.forEach(([i, j], p) => {
-      const a = nodes[i];
-      const b = nodes[j];
-      const control = a.clone().add(b).multiplyScalar(0.5 * 1.35);
-      control.y += 0.4;
-      control.z += 1.2;
-      const curve = new THREE.QuadraticBezierCurve3(a, control, b);
-      curves[`${i}-${j}`] = curve;
-      const pts = curve.getPoints(ARC_SEGMENTS);
-      for (let s = 0; s < ARC_SEGMENTS; s += 1) {
-        pts[s].toArray(arcPositions, (p * ARC_SEGMENTS + s) * 6);
-        pts[s + 1].toArray(arcPositions, (p * ARC_SEGMENTS + s) * 6 + 3);
+    // Curved links between every pair of agents. Each bends sideways from its own chord
+    // (not toward the centre, where opposite pairs would all meet), and each is its own line
+    // so the whole link can light up while a message travels along it.
+    const ARC_SEGMENTS = 32;
+    const arcs = {};
+    for (let i = 0; i < HUBS.length; i += 1) {
+      for (let j = i + 1; j < HUBS.length; j += 1) {
+        const a = nodes[i];
+        const b = nodes[j];
+        const chord = b.clone().sub(a);
+        const side = new THREE.Vector3(-chord.y, chord.x, 0).normalize().multiplyScalar(chord.length() * 0.22);
+        const control = a.clone().add(b).multiplyScalar(0.5).add(side);
+        control.z += 1;
+        const curve = new THREE.QuadraticBezierCurve3(a, control, b);
+        const material = transparent(new THREE.LineBasicMaterial({ transparent: true, depthWrite: false }));
+        network.add(new THREE.Line(track(new THREE.BufferGeometry().setFromPoints(curve.getPoints(ARC_SEGMENTS))), material));
+        arcs[`${i}-${j}`] = { curve, material, glow: 0 };
       }
-    });
-    const arcGeometry = track(new THREE.BufferGeometry());
-    arcGeometry.setAttribute('position', new THREE.BufferAttribute(arcPositions, 3));
-    const arcMaterial = transparent(new THREE.LineBasicMaterial({ transparent: true, depthWrite: false }));
-    network.add(new THREE.LineSegments(arcGeometry, arcMaterial));
-    const pointOnArc = (from, to, t, out) => {
-      if (from < to) return curves[`${from}-${to}`].getPoint(t, out);
-      return curves[`${to}-${from}`].getPoint(1 - t, out);
-    };
+    }
+    const arcBetween = (from, to) => arcs[from < to ? `${from}-${to}` : `${to}-${from}`];
+    const pointOnArc = (from, to, t, out) => arcBetween(from, to).curve.getPoint(from < to ? t : 1 - t, out);
 
     // Agent cores: a glowing faceted core, a wireframe cage, an orbiting ring and a halo
     const flashes = HUBS.map(() => 0);
@@ -462,15 +529,7 @@ export default function Scene() {
     const cageMaterial = transparent(new THREE.LineBasicMaterial({ transparent: true, depthWrite: false }));
     const ringMaterial = transparent(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
     const cores = HUBS.map((_, i) => {
-      const material = transparent(
-        new THREE.ShaderMaterial({
-          uniforms: { uColor: { value: new THREE.Color() }, uRim: { value: new THREE.Color() }, uOpacity: { value: 1 }, uFlash: { value: 0 } },
-          vertexShader: CORE_VERTEX,
-          fragmentShader: CORE_FRAGMENT,
-          transparent: true,
-          depthWrite: false,
-        }),
-      );
+      const material = coreMaterial();
       const group = new THREE.Group();
       group.position.copy(nodes[i]);
       group.add(new THREE.Mesh(coreGeometry, material));
@@ -550,9 +609,14 @@ export default function Scene() {
       const points = new THREE.Points(geometry, material);
       points.frustumCulled = false;
       spin.add(points);
+      const outlineMaterial = transparent(new THREE.LineBasicMaterial({ transparent: true, depthWrite: false, opacity: 0 }));
+      const glassMaterial = formation === 'core' ? coreMaterial() : null;
+      const outline = buildOutline(formation, outlineMaterial, glassMaterial);
+      outline.geometries.forEach(track);
+      spin.add(outline.group);
       root.add(spin);
       scene.add(root);
-      formations.push({ index, root, spin, material });
+      formations.push({ index, root, spin, material, outline: outline.group, outlineMaterial, glassMaterial });
     });
 
     // ── Dust along the whole route ──
@@ -574,14 +638,50 @@ export default function Scene() {
     const dustMaterial = glowMaterial();
     glowPoints(dustGeometry, dustMaterial, scene);
 
+    // ── Speed streaks: attached to the camera, shown only while scrolling fast ──
+    const streakCount = small ? 50 : 120;
+    const streaks = Array.from({ length: streakCount }, () => {
+      const a = rand() * Math.PI * 2;
+      const r = 2.5 + rand() * 8;
+      return { x: Math.cos(a) * r, y: Math.sin(a) * r * 0.7, z: -2 - rand() * 40, length: 0.6 + rand() * 1.4 };
+    });
+    const streakGeometry = track(new THREE.BufferGeometry());
+    streakGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(streakCount * 6), 3));
+    const streakMaterial = transparent(new THREE.LineBasicMaterial({ transparent: true, depthWrite: false, opacity: 0 }));
+    const streakLines = new THREE.LineSegments(streakGeometry, streakMaterial);
+    streakLines.frustumCulled = false;
+    streakLines.visible = false;
+    camera.add(streakLines);
+    scene.add(camera);
+
+    // ── Bloom (desktop, dark mode only) ──
+    let composer = null;
+    let bloomPass = null;
+    if (!small && window.innerWidth >= 1024) {
+      composer = new EffectComposer(renderer);
+      composer.addPass(new RenderPass(scene, camera));
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.45, 0, 0.88);
+      // Keep the glow tight: the widest blur levels would spread the overlapping additive
+      // glow into a grey haze over the whole background.
+      bloomPass.compositeMaterial.uniforms.bloomFactors.value = [1.0, 0.6, 0.2, 0.0, 0.0];
+      composer.addPass(bloomPass);
+      composer.addPass(new OutputPass());
+    }
+    const bloomOn = () => Boolean(composer) && palette.bloom;
+
     // ── Theme ──
+    const backgroundColor = new THREE.Color();
+    const lineColor = new THREE.Color();
+    const pulseColor = new THREE.Color();
     let palette = PALETTE.dark;
     let dirty = true;
     const applyTheme = () => {
       palette = document.documentElement.classList.contains('dark') ? PALETTE.dark : PALETTE.light;
       scene.fog.color.setHex(palette.bg);
       lineMaterial.color.setHex(palette.line);
-      arcMaterial.color.setHex(palette.line);
+      lineColor.setHex(palette.line);
+      pulseColor.setHex(palette.pulse);
+      streakMaterial.color.setHex(palette.pulse);
       cageMaterial.color.setHex(palette.rim);
       ringMaterial.color.setHex(palette.ring);
       nodeMaterial.uniforms.uColor.value.setHex(palette.node);
@@ -589,14 +689,20 @@ export default function Scene() {
       pulseMaterial.uniforms.uColor.value.setHex(palette.pulse);
       messageMaterial.uniforms.uColor.value.setHex(palette.pulse);
       dustMaterial.uniforms.uColor.value.setHex(palette.dust);
-      cores.forEach(({ material }) => {
+      glassMaterials.forEach((material) => {
         material.uniforms.uColor.value.setHex(palette.hub);
         material.uniforms.uRim.value.setHex(palette.rim);
       });
-      formations.forEach(({ material }) => {
+      formations.forEach(({ material, outlineMaterial }) => {
         material.uniforms.uColor.value.setHex(palette.particle);
         material.uniforms.uAccent.value.setHex(palette.accent);
+        outlineMaterial.color.setHex(palette.rim);
       });
+      // Bloom needs an opaque canvas, painted in the page background colour. This goes through
+      // scene.background, not setClearColor: a clear colour is converted for the screen when
+      // set, so clearing the bloom's linear render target with it comes out grey.
+      if (bloomOn()) scene.background = backgroundColor.setHex(palette.bg);
+      else scene.background = null;
       transparentMaterials.forEach((m) => {
         m.blending = palette.additive ? THREE.AdditiveBlending : THREE.NormalBlending;
         m.needsUpdate = true;
@@ -617,8 +723,15 @@ export default function Scene() {
       renderer.setSize(width, height, false);
       uScale.value = (height * pixelRatio) / 2;
       camera.aspect = width / height;
+      // Centre the scene on the content, not the window: shift the view right by half the sidebar
+      if (wide) camera.setViewOffset(width, height, -SIDEBAR / 2, 0, width, height);
+      else camera.clearViewOffset();
       camera.updateProjectionMatrix();
-      networkRoot.position.set(wide ? 4.2 : 0, wide ? 1.1 : 1.6, 0);
+      if (composer) {
+        composer.setPixelRatio(pixelRatio);
+        composer.setSize(width, height);
+      }
+      networkRoot.position.set(wide ? 3.6 : 0, wide ? 1.6 : 1.6, 0);
       networkRoot.scale.setScalar(wide ? 1 : 0.85);
       formations.forEach(({ index, root }) => {
         root.position.set(pathX(index) + (wide ? 3.4 : 0), pathY(index) + (wide ? -0.2 : 0.4), -index * GAP);
@@ -690,6 +803,7 @@ export default function Scene() {
       } else {
         if (messages.length >= MAX_MESSAGES) messages.shift();
         messages.push({ from: fromIndex, to: toIndex, t: 0, arrived: false });
+        arcBetween(fromIndex, toIndex).glow = 1;
       }
       dirty = true;
     };
@@ -721,8 +835,14 @@ export default function Scene() {
           m.arrived = true;
           flashes[m.to] = 1;
         }
+        if (m.t < 1) arcBetween(m.from, m.to).glow = 1;
         if (m.t - TRAIL * TRAIL_STEP > 1) messages.splice(i, 1);
       }
+      Object.values(arcs).forEach((arc) => {
+        arc.glow = Math.max(0, arc.glow - dt * 0.9);
+        arc.material.color.copy(lineColor).lerp(pulseColor, arc.glow);
+        arc.material.opacity = (palette.arcOpacity + arc.glow * 0.55) * networkFade;
+      });
       messages.forEach((m, i) => {
         for (let k = 0; k < TRAIL; k += 1) {
           const tk = m.t - k * TRAIL_STEP;
@@ -772,7 +892,7 @@ export default function Scene() {
     let lastCaption = -1;
     let lastDepth = '';
     const updateReadouts = () => {
-      const index = Math.round(camF);
+      const index = Math.min(SECTIONS.length - 1, Math.max(0, Math.round(camF)));
       if (index !== lastCaption && captionRef.current) {
         lastCaption = index;
         captionRef.current.textContent = SECTIONS[index].caption;
@@ -837,7 +957,6 @@ export default function Scene() {
         network.rotation.x += (smoothPointer.y * 0.22 - network.rotation.x) * 0.05;
         updateNetwork(reduceMotion ? 0 : dt);
         lineMaterial.opacity = palette.lineOpacity * networkFade;
-        arcMaterial.opacity = palette.arcOpacity * networkFade;
         cageMaterial.opacity = 0.5 * networkFade;
         ringMaterial.opacity = 0.45 * networkFade;
         nodeMaterial.uniforms.uOpacity.value = networkFade;
@@ -847,15 +966,41 @@ export default function Scene() {
       }
 
       // Shapes: assembled at their own section, scattered before and after it
-      formations.forEach(({ index, spin, material }) => {
-        material.uniforms.uAssemble.value = 1 - smoothstep(0, 0.85, Math.abs(camF - index));
+      formations.forEach(({ index, spin, material, outline, outlineMaterial, glassMaterial }) => {
+        const assembled = 1 - smoothstep(0, 0.85, Math.abs(camF - index));
+        material.uniforms.uAssemble.value = assembled;
+        outline.visible = assembled > 0.01;
+        outlineMaterial.opacity = assembled * assembled * palette.outlineOpacity;
+        if (glassMaterial) glassMaterial.uniforms.uOpacity.value = assembled * assembled * 0.45; // sits behind the contact text
         spin.rotation.y = uTime.value * 0.12 + index + smoothPointer.x * 0.3;
         spin.rotation.x = smoothPointer.y * 0.15;
       });
 
       dustMaterial.uniforms.uOpacity.value = palette.dustOpacity + Math.min(warp * 0.35, 0.4);
 
-      renderer.render(scene, camera);
+      // Streaks rush past at the camera's own speed, in whichever direction it is flying
+      streakLines.visible = !reduceMotion && warp > 0.03;
+      if (streakLines.visible) {
+        const flow = ((camF - previousF) / Math.max(dt, 1e-3)) * GAP; // world units per second
+        const pos = streakGeometry.attributes.position.array;
+        streaks.forEach((s, i) => {
+          s.z += flow * dt;
+          if (s.z > -1.5) s.z -= 40;
+          if (s.z < -42) s.z += 40;
+          const tail = s.length * (1 + warp * 4);
+          pos[i * 6] = s.x;
+          pos[i * 6 + 1] = s.y;
+          pos[i * 6 + 2] = s.z;
+          pos[i * 6 + 3] = s.x;
+          pos[i * 6 + 4] = s.y;
+          pos[i * 6 + 5] = s.z - tail;
+        });
+        streakGeometry.attributes.position.needsUpdate = true;
+        streakMaterial.opacity = Math.min(warp * 0.45, 0.5);
+      }
+
+      if (bloomOn()) composer.render(dt);
+      else renderer.render(scene, camera);
       updateLabels();
       updateReadouts();
     };
@@ -871,6 +1016,10 @@ export default function Scene() {
       window.removeEventListener(AGENT_STEP, onStep);
       document.documentElement.style.cursor = '';
       disposables.forEach((d) => d.dispose());
+      if (composer) {
+        bloomPass.dispose();
+        composer.dispose();
+      }
       renderer.dispose();
     };
   }, []);
