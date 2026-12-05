@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
-import { FileText, Menu, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Command, FileText, Menu, X } from 'lucide-react';
 import ThemeToggle from './ThemeToggle';
+import { PALETTE_OPEN, emit } from '../lib/events';
 import { NAV_LINKS, SITE } from '../lib/site';
 
 // Highlights the section currently in view: the last one whose top has scrolled past
@@ -33,8 +34,28 @@ function useActiveSection() {
   return active;
 }
 
+// A thin line under the nav that fills as the page scrolls; written straight to the DOM.
+function useScrollProgress() {
+  const ref = useRef(null);
+  useEffect(() => {
+    const update = () => {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      if (ref.current) ref.current.style.transform = `scaleX(${max > 0 ? window.scrollY / max : 0})`;
+    };
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, []);
+  return ref;
+}
+
 export default function Nav() {
   const active = useActiveSection();
+  const progressRef = useScrollProgress();
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
@@ -68,6 +89,15 @@ export default function Nav() {
         </nav>
 
         <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => emit(PALETTE_OPEN)}
+            aria-label="Open command palette"
+            title="Command palette (⌘K)"
+            className="mr-1 hidden items-center gap-1.5 rounded-md border border-zinc-300 px-2 py-1.5 font-mono text-xs text-zinc-500 transition hover:border-zinc-900 hover:text-zinc-900 lg:inline-flex dark:border-white/15 dark:text-zinc-400 dark:hover:border-white/40 dark:hover:text-white"
+          >
+            <Command className="h-3.5 w-3.5" aria-hidden="true" />K
+          </button>
           <a
             href={SITE.resume}
             target="_blank"
@@ -89,6 +119,12 @@ export default function Nav() {
           </button>
         </div>
       </div>
+
+      <div
+        ref={progressRef}
+        aria-hidden="true"
+        className="absolute inset-x-0 bottom-0 h-px origin-left scale-x-0 bg-gradient-to-r from-teal-600 to-teal-400 dark:from-teal-400 dark:to-teal-200"
+      />
 
       {menuOpen && (
         <nav aria-label="Sections" className="border-t border-zinc-200 bg-white px-5 py-3 md:hidden dark:border-white/10 dark:bg-zinc-950">

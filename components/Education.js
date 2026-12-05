@@ -40,7 +40,7 @@ export default function Education() {
       <ul className="grid gap-4 sm:grid-cols-3">
         {ACHIEVEMENTS.map(({ Icon, value, label }, i) => (
           <Reveal as="li" key={value} delay={i * 70}>
-            <div className="flex h-full items-center gap-4 rounded-2xl border border-zinc-200 p-5 dark:border-white/10 dark:bg-white/[0.02]">
+            <div className="flex h-full items-center gap-4 rounded-2xl border border-zinc-200 bg-white/80 p-5 backdrop-blur-sm dark:border-white/10 dark:bg-zinc-950/70">
               <Icon className="h-6 w-6 flex-shrink-0 text-teal-700 dark:text-teal-400" aria-hidden="true" />
               <div>
                 <p className="text-xl font-semibold text-zinc-900 dark:text-white">{value}</p>

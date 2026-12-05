@@ -8,7 +8,7 @@ export default function Contact() {
   return (
     <Section id="contact" index="05" eyebrow="Contact" title="Let's build something that ships">
       <Reveal>
-        <div className="relative overflow-hidden rounded-3xl border border-zinc-200 bg-zinc-50 p-8 sm:p-12 dark:border-white/10 dark:bg-white/[0.02]">
+        <div className="relative overflow-hidden rounded-3xl border border-zinc-200 bg-zinc-50/60 p-8 sm:p-12 dark:border-white/10 dark:bg-zinc-950/40">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-teal-400/20 blur-3xl dark:bg-teal-400/10"

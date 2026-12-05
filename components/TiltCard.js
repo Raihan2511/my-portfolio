@@ -26,7 +26,7 @@ export default function TiltCard({ children, className = '' }) {
       ref={ref}
       onPointerMove={onPointerMove}
       onPointerLeave={onPointerLeave}
-      className={`group relative h-full rounded-2xl border border-zinc-200 bg-white transition-[transform,border-color,box-shadow] duration-300 ease-out hover:border-teal-600/40 hover:shadow-xl hover:shadow-teal-900/5 dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-teal-400/30 ${className}`}
+      className={`group relative h-full rounded-2xl border border-zinc-200 bg-white transition-[transform,border-color,box-shadow] duration-300 ease-out hover:border-teal-600/40 hover:shadow-xl hover:shadow-teal-900/5 dark:border-white/10 dark:bg-zinc-900/80 backdrop-blur-sm dark:hover:border-teal-400/30 ${className}`}
     >
       <div
         aria-hidden="true"

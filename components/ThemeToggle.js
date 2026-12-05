@@ -6,7 +6,7 @@ import { Moon, Sun } from 'lucide-react';
 // which is the design's primary look. Reading it through useSyncExternalStore (instead of
 // copying it into state inside an effect) keeps every ThemeToggle on the page in sync.
 // pages/_document.js applies the same rule before first paint, so there is no flash, and
-// NetworkScene.js re-colours the 3D scene when the class on <html> changes.
+// Scene.js re-colours the 3D scene when the class on <html> changes.
 const listeners = new Set();
 
 function subscribe(callback) {
@@ -24,17 +24,18 @@ function getSnapshot() {
 
 const getServerSnapshot = () => 'dark';
 
+// Exported so the command palette can switch theme too.
+export function toggleTheme() {
+  localStorage.setItem('theme', getSnapshot() === 'dark' ? 'light' : 'dark');
+  listeners.forEach((listener) => listener());
+}
+
 export default function ThemeToggle() {
   const theme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);
-
-  const toggleTheme = () => {
-    localStorage.setItem('theme', theme === 'dark' ? 'light' : 'dark');
-    listeners.forEach((listener) => listener());
-  };
 
   return (
     <button

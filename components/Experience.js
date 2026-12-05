@@ -57,7 +57,7 @@ export default function Experience() {
       intro="Professional work on production AI systems, from agent orchestration to the infrastructure underneath."
     >
       <Reveal>
-        <div className="rounded-3xl border border-zinc-200 bg-zinc-50/70 p-6 sm:p-10 dark:border-white/10 dark:bg-white/[0.02]">
+        <div className="rounded-3xl border border-zinc-200 bg-zinc-50/60 p-6 sm:p-10 dark:border-white/10 dark:bg-zinc-950/40">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <h3 className="text-2xl font-semibold text-zinc-900 dark:text-white">{ROLE.title}</h3>
