@@ -1,0 +1,84 @@
+import dynamic from 'next/dynamic';
+import { ArrowDown, FileText, Mail } from 'lucide-react';
+import SocialLinks from './SocialLinks';
+import { SITE } from '../lib/site';
+
+// three.js only runs in the browser; the headline renders first and the scene fades in.
+const NetworkScene = dynamic(() => import('./NetworkScene'), { ssr: false });
+
+export default function Hero() {
+  return (
+    <section id="top" className="relative isolate min-h-[100svh] overflow-hidden">
+      {/* Soft glow behind the scene; also the fallback when WebGL is unavailable */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_70%_45%,rgba(20,184,166,0.16),transparent_55%)] dark:bg-[radial-gradient(ellipse_at_70%_45%,rgba(45,212,191,0.14),transparent_55%)]"
+      />
+      <div className="absolute inset-0 -z-10 animate-scene-in">
+        <NetworkScene />
+      </div>
+      {/* Keeps the headline readable over the scene */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-white/70 via-white/30 to-white lg:bg-gradient-to-r lg:from-white lg:via-white/70 lg:to-transparent dark:from-zinc-950/80 dark:via-zinc-950/40 dark:to-zinc-950 lg:dark:from-zinc-950 lg:dark:via-zinc-950/70 lg:dark:to-transparent"
+      />
+
+      <div className="pointer-events-none mx-auto flex min-h-[100svh] max-w-6xl flex-col justify-end px-5 pb-20 pt-28 sm:px-8 lg:justify-center lg:pb-16">
+        <div className="pointer-events-auto max-w-2xl">
+          <p className="animate-rise font-mono text-xs uppercase tracking-[0.25em] text-teal-700 dark:text-teal-400">
+            {SITE.role} · {SITE.company}
+          </p>
+          <h1 className="animate-rise mt-5 text-5xl font-semibold tracking-tight text-zinc-900 [animation-delay:80ms] sm:text-7xl dark:text-white">
+            {SITE.name}
+          </h1>
+          <p className="animate-rise mt-6 text-lg leading-relaxed text-zinc-700 [animation-delay:160ms] sm:text-xl dark:text-zinc-300">
+            I build agentic AI and LLM systems that run in production — multi-agent orchestration,
+            real-time voice AI, retrieval, and the infrastructure that keeps them reliable.
+          </p>
+          <p className="animate-rise mt-5 inline-flex items-center gap-2 text-sm text-zinc-600 [animation-delay:220ms] dark:text-zinc-400">
+            <span className="relative flex h-2 w-2" aria-hidden="true">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-teal-400 opacity-60 motion-reduce:hidden" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-teal-500" />
+            </span>
+            {SITE.availability}
+          </p>
+
+          <div className="animate-rise mt-9 flex flex-wrap items-center gap-3 [animation-delay:280ms]">
+            <a
+              href="#projects"
+              className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-5 py-3 text-sm font-medium text-white shadow-lg shadow-teal-900/20 transition hover:bg-teal-800 dark:bg-teal-400 dark:text-zinc-950 dark:hover:bg-teal-300"
+            >
+              View my work
+            </a>
+            <a
+              href={SITE.resume}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 bg-white/60 px-5 py-3 text-sm font-medium text-zinc-800 backdrop-blur transition hover:border-zinc-900 dark:border-white/15 dark:bg-white/5 dark:text-zinc-100 dark:hover:border-white/40"
+            >
+              <FileText className="h-4 w-4" aria-hidden="true" />
+              Résumé
+            </a>
+            <a
+              href={`mailto:${SITE.email}`}
+              className="inline-flex items-center gap-2 rounded-lg px-3 py-3 text-sm font-medium text-zinc-700 transition hover:text-teal-700 dark:text-zinc-300 dark:hover:text-teal-300"
+            >
+              <Mail className="h-4 w-4" aria-hidden="true" />
+              Get in touch
+            </a>
+          </div>
+
+          <SocialLinks className="animate-rise mt-8 [animation-delay:340ms]" />
+        </div>
+      </div>
+
+      <a
+        href="#experience"
+        aria-label="Scroll to experience"
+        className="absolute bottom-6 left-1/2 hidden -translate-x-1/2 text-zinc-400 transition hover:text-teal-600 lg:block dark:text-zinc-500 dark:hover:text-teal-300"
+      >
+        <ArrowDown className="h-5 w-5 animate-bounce motion-reduce:animate-none" />
+      </a>
+    </section>
+  );
+}

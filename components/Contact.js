@@ -1,42 +1,49 @@
 import { FileText, Mail, MapPin } from 'lucide-react';
 import Section from './Section';
+import Reveal from './Reveal';
 import SocialLinks from './SocialLinks';
 import { SITE } from '../lib/site';
 
 export default function Contact() {
   return (
-    <Section id="contact" title="Contact">
-      <p className="max-w-2xl text-[17px] leading-relaxed text-zinc-700 dark:text-zinc-300">
-        I&apos;m looking for internships and full-time roles in machine learning and AI, and I&apos;m
-        always happy to talk about interesting projects. Email is the best way to reach me.
-      </p>
-
-      <div className="mt-8 flex flex-wrap items-center gap-3">
-        <a
-          href={`mailto:${SITE.email}`}
-          className="inline-flex items-center gap-2 rounded-md bg-teal-700 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-teal-800 dark:bg-teal-500 dark:text-zinc-950 dark:hover:bg-teal-400"
-        >
-          <Mail className="h-4 w-4" aria-hidden="true" />
-          {SITE.email}
-        </a>
-        <a
-          href={SITE.resume}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 rounded-md border border-zinc-300 px-5 py-2.5 text-sm font-medium text-zinc-800 transition-colors hover:border-zinc-900 dark:border-zinc-700 dark:text-zinc-200 dark:hover:border-zinc-300"
-        >
-          <FileText className="h-4 w-4" aria-hidden="true" />
-          Résumé
-        </a>
-      </div>
-
-      <div className="mt-8 flex flex-wrap items-center gap-x-8 gap-y-4">
-        <SocialLinks />
-        <p className="inline-flex items-center gap-1.5 text-sm text-zinc-500">
-          <MapPin className="h-4 w-4" aria-hidden="true" />
-          {SITE.location}
-        </p>
-      </div>
+    <Section id="contact" index="05" eyebrow="Contact" title="Let's build something that ships">
+      <Reveal>
+        <div className="relative overflow-hidden rounded-3xl border border-zinc-200 bg-zinc-50 p-8 sm:p-12 dark:border-white/10 dark:bg-white/[0.02]">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-teal-400/20 blur-3xl dark:bg-teal-400/10"
+          />
+          <p className="relative max-w-2xl text-lg leading-relaxed text-zinc-700 dark:text-zinc-300">
+            I&apos;m open to AI/ML engineering roles and interesting collaborations — especially work on
+            agentic systems, LLM applications and production AI. Email is the fastest way to reach me.
+          </p>
+          <div className="relative mt-8 flex flex-wrap items-center gap-3">
+            <a
+              href={`mailto:${SITE.email}`}
+              className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-5 py-3 text-sm font-medium text-white transition hover:bg-teal-800 dark:bg-teal-400 dark:text-zinc-950 dark:hover:bg-teal-300"
+            >
+              <Mail className="h-4 w-4" aria-hidden="true" />
+              {SITE.email}
+            </a>
+            <a
+              href={SITE.resume}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 px-5 py-3 text-sm font-medium text-zinc-800 transition hover:border-zinc-900 dark:border-white/15 dark:text-zinc-100 dark:hover:border-white/40"
+            >
+              <FileText className="h-4 w-4" aria-hidden="true" />
+              Résumé
+            </a>
+          </div>
+          <div className="relative mt-8 flex flex-wrap items-center gap-x-8 gap-y-4">
+            <SocialLinks />
+            <p className="inline-flex items-center gap-1.5 text-sm text-zinc-500">
+              <MapPin className="h-4 w-4" aria-hidden="true" />
+              {SITE.location}
+            </p>
+          </div>
+        </div>
+      </Reveal>
     </Section>
   );
 }

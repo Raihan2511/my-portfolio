@@ -1,33 +1,40 @@
 import { Html, Head, Main, NextScript } from 'next/document';
 
-// Runs before the page paints so a dark-mode visitor never sees a flash of the light theme.
-// Must match getSnapshot() in components/ThemeToggle.js.
+// <Html> is rendered with class="dark"; this runs before the page paints and drops it for a
+// visitor who chose light, so neither theme flashes. Must match getSnapshot() in
+// components/ThemeToggle.js: dark unless 'light' was saved.
 const setInitialTheme = `
 try {
-  var t = localStorage.getItem('theme');
-  if (t !== 'light' && t !== 'dark') {
-    t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  }
-  if (t === 'dark') document.documentElement.classList.add('dark');
+  if (localStorage.getItem('theme') === 'light') document.documentElement.classList.remove('dark');
 } catch (e) {}
 `;
 
+const DESCRIPTION =
+  'Raihan Uddin — AI/ML Engineer at Rezolve AI building agentic AI, LLM applications, real-time voice AI and production AI systems.';
+
 export default function Document() {
   return (
-    <Html lang="en">
+    <Html lang="en" className="dark">
       <Head>
-        <meta name="description" content="Raihan Uddin — MSc Computer Science student working on machine learning, deep learning and LLMs." />
-        <meta name="keywords" content="machine learning, deep learning, LLM, RAG, LangGraph, portfolio, Raihan Uddin" />
+        <meta name="description" content={DESCRIPTION} />
+        <meta name="keywords" content="AI engineer, ML engineer, agentic AI, LLM, multi-agent, LangGraph, RAG, voice AI, Raihan Uddin" />
         <meta name="author" content="Raihan Uddin" />
-        <meta property="og:title" content="Raihan Uddin — ML, Deep Learning & LLMs" />
-        <meta property="og:description" content="MSc Computer Science student working on machine learning, deep learning and LLMs." />
+        <meta name="theme-color" content="#09090b" />
+        <meta property="og:title" content="Raihan Uddin — AI/ML Engineer" />
+        <meta property="og:description" content={DESCRIPTION} />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="/images/raihan_profile.jpg" />
         <link rel="icon" href="/favicon.ico" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+          rel="stylesheet"
+        />
         <script dangerouslySetInnerHTML={{ __html: setInitialTheme }} />
+        <noscript>
+          <style>{'[data-reveal]{opacity:1!important;transform:none!important}'}</style>
+        </noscript>
       </Head>
       <body>
         <Main />
