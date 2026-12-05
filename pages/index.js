@@ -1,6 +1,7 @@
 import Head from 'next/head';
 import dynamic from 'next/dynamic';
 import Nav from '../components/Nav';
+import Sidebar from '../components/Sidebar';
 import Hero from '../components/Hero';
 import Experience from '../components/Experience';
 import Projects from '../components/Projects';
@@ -25,15 +26,18 @@ export default function Home() {
       <Scene />
       <CursorGlow />
       <Nav />
-      <main>
-        <Hero />
-        <Experience />
-        <Projects />
-        <Skills />
-        <Education />
-        <Contact />
-      </main>
-      <Footer />
+      <Sidebar />
+      <div className="lg:pl-60">
+        <main>
+          <Hero />
+          <Experience />
+          <Projects />
+          <Skills />
+          <Education />
+          <Contact />
+        </main>
+        <Footer />
+      </div>
       <CommandPalette />
     </>
   );

@@ -3,7 +3,7 @@ import Reveal from './Reveal';
 // Shared wrapper so every section has the same width, spacing and heading style.
 export default function Section({ id, index, eyebrow, title, intro, children }) {
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-16 py-20 sm:py-28">
+    <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-16 py-20 lg:scroll-mt-0 sm:py-28">
       <div className="mx-auto max-w-6xl px-5 sm:px-8">
         <Reveal>
           <p className="font-mono text-xs uppercase tracking-[0.25em] text-teal-700 dark:text-teal-400">

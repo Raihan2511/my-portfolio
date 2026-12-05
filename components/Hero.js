@@ -21,7 +21,7 @@ export default function Hero() {
         className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-white/70 via-white/30 to-white lg:bg-gradient-to-r lg:from-white lg:via-white/70 lg:to-transparent dark:from-zinc-950/80 dark:via-zinc-950/40 dark:to-zinc-950 lg:dark:from-zinc-950 lg:dark:via-zinc-950/70 lg:dark:to-transparent"
       />
 
-      <div className="pointer-events-none mx-auto flex min-h-[100svh] max-w-6xl flex-col justify-end px-5 pb-20 pt-28 sm:px-8 lg:justify-center lg:pb-16">
+      <div className="pointer-events-none relative mx-auto flex min-h-[100svh] max-w-6xl flex-col justify-end px-5 pb-20 pt-28 sm:px-8 lg:justify-center lg:pb-16 lg:pt-16">
         <div className="pointer-events-auto max-w-2xl">
           <p className="animate-rise font-mono text-xs uppercase tracking-[0.25em] text-teal-700 dark:text-teal-400">
             {SITE.role} · {SITE.company}
@@ -72,7 +72,7 @@ export default function Hero() {
 
           <SocialLinks className="animate-rise mt-8 [animation-delay:340ms]" />
         </div>
-        <div className="pointer-events-auto mt-10 animate-rise [animation-delay:500ms] lg:absolute lg:bottom-14 lg:right-8 lg:mt-0 xl:right-[max(2rem,calc((100vw-72rem)/2+2rem))]">
+        <div className="pointer-events-auto mt-10 animate-rise [animation-delay:500ms] xl:absolute xl:bottom-14 xl:right-8 xl:mt-0">
           <AgentConsole />
         </div>
       </div>

@@ -1,21 +1,25 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { AGENT_RUN, AGENT_STEP, HUBS, emit } from '../lib/events';
+import { AGENT_RUN, AGENT_STEP, DEPTH_ID, HUBS, emit } from '../lib/events';
 
-// One fixed three.js scene behind the whole page.
+// One fixed three.js scene behind the whole page, laid out as a journey into depth.
 //
-// • Hero: an "agent network" — hub nodes (the agents in HUBS) and ordinary nodes linked to
-//   their nearest neighbours, with message pulses travelling along the links. Clicking a hub
-//   starts the simulated agent run; AGENT_STEP events fly messages between hubs.
-// • Every other section: the network fades out and a particle cloud morphs into a shape for
-//   that section (see SECTIONS), with a small caption naming it.
+// • The camera starts in front of the hero's "agent network" and, as you scroll, flies
+//   forward along a gently curving path. Each later section sits GAP units deeper.
+// • At each section a cloud of dust swirls together into a shape (layers, chain, sphere,
+//   helix, core) and breaks apart again once you pass it. The morph runs in a vertex
+//   shader, so tens of thousands of particles cost the CPU nothing.
+// • The network's agents are faceted glass cores with orbiting rings, joined by curved
+//   links. Clicking one starts the simulated agent run; each AGENT_STEP sends a comet along
+//   the link between two agents, and the agent it reaches flashes.
+// • Dust lines the whole route, brightening and widening the view while you scroll fast.
 //
-// Plain three.js and DOM writes through refs — no React state — so animation never
-// re-renders the page. Pauses while the tab is hidden, snaps without animating for visitors
-// who prefer reduced motion, and re-colours itself when the light/dark theme changes.
+// Plain three.js, all per-frame work through refs and uniforms — React never re-renders.
+// Pauses while the tab is hidden. Reduced motion: no flight or swirl, the camera simply
+// cuts to each section and frames are drawn only when something changes.
 
 const SECTIONS = [
-  { id: 'top', formation: 'cloud', caption: '' },
+  { id: 'top', formation: null, caption: '' },
   { id: 'experience', formation: 'layers', caption: 'layers — the production stack' },
   { id: 'projects', formation: 'chain', caption: 'chain — proof of work' },
   { id: 'skills', formation: 'sphere', caption: 'sphere — the toolkit' },
@@ -23,9 +27,30 @@ const SECTIONS = [
   { id: 'contact', formation: 'core', caption: 'core — let’s connect' },
 ];
 
+const GAP = 40; // world units between sections along -z
+const VIEW = 14; // how far in front of a section the camera sits when showing it
+const FAR = 72; // distance at which things have faded out completely
+
+// The route the camera follows; the sections are placed on it.
+const pathX = (f) => Math.sin(f * 1.7) * 1.6;
+const pathY = (f) => Math.sin(f * 1.1) * 0.7;
+
 const PALETTE = {
-  dark: { node: 0x5eead4, hub: 0x2dd4bf, halo: 0x14b8a6, pulse: 0xccfbf1, line: 0x2dd4bf, lineOpacity: 0.16, particle: 0x5eead4, particleOpacity: 0.7, blending: THREE.AdditiveBlending },
-  light: { node: 0x0f766e, hub: 0x0d9488, halo: 0x14b8a6, pulse: 0x0f766e, line: 0x0f766e, lineOpacity: 0.22, particle: 0x0d9488, particleOpacity: 0.55, blending: THREE.NormalBlending },
+  dark: {
+    bg: 0x09090b, node: 0x5eead4, hub: 0x2dd4bf, rim: 0x99f6e4, ring: 0x2dd4bf, pulse: 0xccfbf1,
+    line: 0x2dd4bf, lineOpacity: 0.15, arcOpacity: 0.12, particle: 0x5eead4, accent: 0x67e8f9,
+    dust: 0x5eead4, dustOpacity: 0.55, additive: true,
+  },
+  light: {
+    bg: 0xffffff, node: 0x0f766e, hub: 0x0d9488, rim: 0x0f766e, ring: 0x0f766e, pulse: 0x0f766e,
+    line: 0x0f766e, lineOpacity: 0.2, arcOpacity: 0.16, particle: 0x0d9488, accent: 0x0e7490,
+    dust: 0x0f766e, dustOpacity: 0.4, additive: false,
+  },
+};
+
+const smoothstep = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
 };
 
 // Deterministic pseudo-random numbers, so the shapes are the same on every visit.
@@ -37,24 +62,124 @@ function seededRandom(seed) {
   };
 }
 
-function dotTexture() {
-  const size = 64;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.35, 'rgba(255,255,255,0.85)');
-  g.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
+// ── Shaders ──────────────────────────────────────────────────────────────────────────────
+// Soft glowing points with a per-point size and alpha, faded near the camera (so nothing
+// flashes past the lens) and into the distance (the fog for points).
+const FADE = `
+  float depthFade(float depth, float far) {
+    return smoothstep(0.6, 3.5, depth) * (1.0 - smoothstep(far * 0.5, far, depth));
+  }
+`;
 
-// ── The hero network ───────────────────────────────────────────────────────────────────────
+const GLOW_VERTEX = `
+  attribute float aSize;
+  attribute float aAlpha;
+  uniform float uScale;
+  uniform float uFar;
+  varying float vAlpha;
+  ${FADE}
+  void main() {
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mv;
+    float depth = max(-mv.z, 0.001);
+    gl_PointSize = aSize * uScale / depth;
+    vAlpha = aAlpha * depthFade(depth, uFar);
+  }
+`;
+
+const GLOW_FRAGMENT = `
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  varying float vAlpha;
+  void main() {
+    float d = length(gl_PointCoord - 0.5) * 2.0;
+    float a = 1.0 - smoothstep(0.0, 1.0, d);
+    a = a * a * vAlpha * uOpacity;
+    if (a < 0.003) discard;
+    gl_FragColor = vec4(uColor, a);
+    #include <colorspace_fragment>
+  }
+`;
+
+// Section shapes: each particle moves from a scattered position to its place in the shape
+// as uAssemble goes 0 → 1, pushed around by a swirling flow field while in between.
+const FORMATION_VERTEX = `
+  attribute vec3 aTarget;
+  attribute float aSeed;
+  uniform float uAssemble;
+  uniform float uTime;
+  uniform float uScale;
+  uniform float uFar;
+  uniform float uSize;
+  varying float vAlpha;
+  varying float vSeed;
+  ${FADE}
+  vec3 swirl(vec3 p, float t) {
+    return vec3(
+      sin(p.y * 0.9 + t) + sin(p.z * 0.7 - t * 0.8),
+      sin(p.z * 0.8 + t * 1.1) + sin(p.x * 0.6 + t * 0.7),
+      sin(p.x * 0.7 - t * 0.9) + sin(p.y * 0.5 + t * 1.2)
+    );
+  }
+  void main() {
+    float k = clamp(uAssemble * 1.3 - aSeed * 0.3, 0.0, 1.0); // staggered per particle
+    float e = k * k * (3.0 - 2.0 * k);
+    vec3 p = mix(position, aTarget, e);
+    p += swirl(p * 0.35 + aSeed * 6.0, uTime * 0.5) * (1.0 - e) * 1.4;
+    p += swirl(aTarget * 0.9, uTime * 0.6) * 0.035 * e; // a slow breath once assembled
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mv;
+    float depth = max(-mv.z, 0.001);
+    gl_PointSize = uSize * (0.6 + aSeed * 0.8) * uScale / depth;
+    vAlpha = (0.25 + 0.75 * e) * depthFade(depth, uFar);
+    vSeed = aSeed;
+  }
+`;
+
+const FORMATION_FRAGMENT = `
+  uniform vec3 uColor;
+  uniform vec3 uAccent;
+  uniform float uOpacity;
+  varying float vAlpha;
+  varying float vSeed;
+  void main() {
+    float d = length(gl_PointCoord - 0.5) * 2.0;
+    float a = 1.0 - smoothstep(0.0, 1.0, d);
+    a = a * a * vAlpha * uOpacity;
+    if (a < 0.003) discard;
+    gl_FragColor = vec4(mix(uColor, uAccent, step(0.82, vSeed)), a);
+    #include <colorspace_fragment>
+  }
+`;
+
+// Agent cores: dark in the middle, bright at the rim (a fresnel glow), brighter on a flash.
+const CORE_VERTEX = `
+  varying vec3 vNormal;
+  varying vec3 vView;
+  void main() {
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vNormal = normalize(normalMatrix * normal);
+    vView = normalize(-mv.xyz);
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const CORE_FRAGMENT = `
+  uniform vec3 uColor;
+  uniform vec3 uRim;
+  uniform float uOpacity;
+  uniform float uFlash;
+  varying vec3 vNormal;
+  varying vec3 vView;
+  void main() {
+    float f = pow(1.0 - max(dot(vNormal, vView), 0.0), 2.0);
+    vec3 c = mix(uColor * 0.35, uRim, f) + uRim * uFlash * 0.7;
+    gl_FragColor = vec4(c, (0.55 + 0.45 * f) * uOpacity);
+    #include <colorspace_fragment>
+  }
+`;
+
+// ── The hero network ─────────────────────────────────────────────────────────────────────
 function buildNetwork(count, rand) {
   const nodes = [];
   HUBS.forEach((_, i) => {
@@ -70,12 +195,12 @@ function buildNetwork(count, rand) {
   const edges = [];
   const seen = new Set();
   nodes.forEach((p, i) => {
-    const k = i < HUBS.length ? 6 : 3;
+    if (i < HUBS.length) return; // hubs are joined by the curved links instead
     nodes
       .map((q, j) => ({ j, d: p.distanceToSquared(q) }))
       .filter(({ j }) => j !== i)
       .sort((a, b) => a.d - b.d)
-      .slice(0, k)
+      .slice(0, 3)
       .forEach(({ j }) => {
         const key = i < j ? `${i}-${j}` : `${j}-${i}`;
         if (!seen.has(key)) {
@@ -84,23 +209,11 @@ function buildNetwork(count, rand) {
         }
       });
   });
-  for (let i = 0; i < HUBS.length; i += 1) edges.push([i, (i + 1) % HUBS.length]);
   return { nodes, edges };
 }
 
-// ── Particle formations, one per section ──────────────────────────────────────────────────
+// ── Section shapes ───────────────────────────────────────────────────────────────────────
 const FORMATIONS = {
-  // Loose dust around the hero network
-  cloud(n, rand, out) {
-    for (let i = 0; i < n; i += 1) {
-      const r = 7 + rand() * 9;
-      const theta = rand() * Math.PI * 2;
-      const phi = Math.acos(2 * rand() - 1);
-      out[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-      out[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta) * 0.6;
-      out[i * 3 + 2] = r * Math.cos(phi) * 0.6 - 4;
-    }
-  },
   // Five discs side by side, like the layers of a neural network
   layers(n, rand, out) {
     for (let i = 0; i < n; i += 1) {
@@ -115,23 +228,22 @@ const FORMATIONS = {
   },
   // Wireframe blocks linked in a chain
   chain(n, rand, out) {
-    const corners = [
-      [0, 0], [0, 1], [0, 2], [0, 3], [1, 0], [1, 1], [1, 2], [1, 3], [2, 0], [2, 1], [2, 2], [2, 3],
-    ];
     for (let i = 0; i < n; i += 1) {
       const b = Math.floor(rand() * 5);
       const cx = (b - 2) * 2.5;
       const cy = (b - 2) * 0.45;
       if (rand() < 0.86) {
         // a point on one of the cube's 12 edges
-        const [axis, k] = corners[Math.floor(rand() * 12)];
+        const axis = Math.floor(rand() * 3);
+        const k = Math.floor(rand() * 4);
         const s = 0.7;
-        const p = [((k & 1) ? 1 : -1) * s, ((k & 2) ? 1 : -1) * s, 0];
+        const u = (k & 1 ? 1 : -1) * s;
+        const v = (k & 2 ? 1 : -1) * s;
         const t = (rand() * 2 - 1) * s;
-        const v = axis === 0 ? [t, p[0], p[1]] : axis === 1 ? [p[0], t, p[1]] : [p[0], p[1], t];
-        out[i * 3] = cx + v[0];
-        out[i * 3 + 1] = cy + v[1];
-        out[i * 3 + 2] = v[2];
+        const p = axis === 0 ? [t, u, v] : axis === 1 ? [u, t, v] : [u, v, t];
+        out[i * 3] = cx + p[0];
+        out[i * 3 + 1] = cy + p[1];
+        out[i * 3 + 2] = p[2];
       } else {
         // the link to the next block
         const link = Math.min(b, 3);
@@ -159,9 +271,8 @@ const FORMATIONS = {
   helix(n, rand, out) {
     for (let i = 0; i < n; i += 1) {
       if (rand() < 0.8) {
-        const strand = i % 2;
         const t = rand();
-        const a = t * Math.PI * 4 + strand * Math.PI;
+        const a = t * Math.PI * 4 + (i % 2) * Math.PI;
         out[i * 3] = Math.cos(a) * 1.8;
         out[i * 3 + 1] = (t - 0.5) * 9;
         out[i * 3 + 2] = Math.sin(a) * 1.8;
@@ -197,6 +308,24 @@ const FORMATIONS = {
   },
 };
 
+// Where the camera should be (in sections, e.g. 2.4) for the current scroll position. It
+// holds on a section while you read the first part of it, then flies to the next one.
+function scrollDepth() {
+  const line = window.innerHeight * 0.5;
+  const tops = SECTIONS.map(({ id }) => {
+    const el = document.getElementById(id);
+    return el ? el.getBoundingClientRect().top : Infinity;
+  });
+  let i = 0;
+  tops.forEach((top, k) => {
+    if (top <= line) i = k;
+  });
+  if (i >= tops.length - 1 || !Number.isFinite(tops[i + 1])) return i;
+  const span = tops[i + 1] - tops[i];
+  const frac = span > 0 ? (line - tops[i]) / span : 0;
+  return i + smoothstep(0.55, 1, frac);
+}
+
 export default function Scene() {
   const canvasRef = useRef(null);
   const labelRefs = useRef([]);
@@ -212,7 +341,8 @@ export default function Scene() {
     } catch {
       return undefined; // No WebGL: the page still works, just without the scene.
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+    const pixelRatio = Math.min(window.devicePixelRatio, 1.75);
+    renderer.setPixelRatio(pixelRatio);
     renderer.setClearColor(0x000000, 0);
 
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -220,13 +350,48 @@ export default function Scene() {
     const rand = seededRandom(42);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
-    camera.position.set(0, 0, 14);
-    const texture = dotTexture();
-    const disposables = [texture];
+    scene.fog = new THREE.Fog(0x09090b, 20, FAR);
+    const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 160);
+    camera.position.set(0, 0, VIEW);
+
+    const disposables = [];
     const track = (x) => {
       disposables.push(x);
       return x;
+    };
+    const transparentMaterials = [];
+    const transparent = (m) => {
+      transparentMaterials.push(m);
+      return track(m);
+    };
+
+    // Uniform objects shared by every point material
+    const uScale = { value: 1 };
+    const uFar = { value: FAR };
+    const uTime = { value: 0 };
+
+    const glowMaterial = () =>
+      transparent(
+        new THREE.ShaderMaterial({
+          uniforms: { uColor: { value: new THREE.Color() }, uOpacity: { value: 1 }, uScale, uFar },
+          vertexShader: GLOW_VERTEX,
+          fragmentShader: GLOW_FRAGMENT,
+          transparent: true,
+          depthWrite: false,
+        }),
+      );
+    const glowGeometry = (count) => {
+      const g = track(new THREE.BufferGeometry());
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+      g.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(count), 1));
+      g.setAttribute('aAlpha', new THREE.BufferAttribute(new Float32Array(count), 1));
+      return g;
+    };
+    const glowPoints = (geometry, material, parent) => {
+      const points = new THREE.Points(geometry, material);
+      points.frustumCulled = false;
+      parent.add(points);
+      return points;
     };
 
     // ── Hero network ──
@@ -236,6 +401,7 @@ export default function Scene() {
     scene.add(networkRoot);
 
     const { nodes, edges } = buildNetwork(small ? 48 : 86, rand);
+
     const linePositions = new Float32Array(edges.length * 6);
     edges.forEach(([a, b], i) => {
       nodes[a].toArray(linePositions, i * 6);
@@ -243,86 +409,200 @@ export default function Scene() {
     });
     const lineGeometry = track(new THREE.BufferGeometry());
     lineGeometry.setAttribute('position', new THREE.BufferAttribute(linePositions, 3));
-    const lineMaterial = track(new THREE.LineBasicMaterial({ transparent: true, depthWrite: false }));
+    const lineMaterial = transparent(new THREE.LineBasicMaterial({ transparent: true, depthWrite: false }));
     network.add(new THREE.LineSegments(lineGeometry, lineMaterial));
 
-    const pointsOf = (list) => {
-      const g = track(new THREE.BufferGeometry());
-      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(list.flatMap((v) => v.toArray())), 3));
-      return g;
+    // Ordinary nodes
+    const plainCount = nodes.length - HUBS.length;
+    const nodeGeometry = glowGeometry(plainCount);
+    for (let i = 0; i < plainCount; i += 1) {
+      nodes[i + HUBS.length].toArray(nodeGeometry.attributes.position.array, i * 3);
+      nodeGeometry.attributes.aSize.array[i] = 0.16 + rand() * 0.12;
+      nodeGeometry.attributes.aAlpha.array[i] = 0.6 + rand() * 0.4;
+    }
+    const nodeMaterial = glowMaterial();
+    glowPoints(nodeGeometry, nodeMaterial, network);
+
+    // Curved links between every pair of agents; messages travel along them
+    const curves = {};
+    const ARC_SEGMENTS = 28;
+    const arcPairs = [];
+    for (let i = 0; i < HUBS.length; i += 1) for (let j = i + 1; j < HUBS.length; j += 1) arcPairs.push([i, j]);
+    const arcPositions = new Float32Array(arcPairs.length * ARC_SEGMENTS * 6);
+    arcPairs.forEach(([i, j], p) => {
+      const a = nodes[i];
+      const b = nodes[j];
+      const control = a.clone().add(b).multiplyScalar(0.5 * 1.35);
+      control.y += 0.4;
+      control.z += 1.2;
+      const curve = new THREE.QuadraticBezierCurve3(a, control, b);
+      curves[`${i}-${j}`] = curve;
+      const pts = curve.getPoints(ARC_SEGMENTS);
+      for (let s = 0; s < ARC_SEGMENTS; s += 1) {
+        pts[s].toArray(arcPositions, (p * ARC_SEGMENTS + s) * 6);
+        pts[s + 1].toArray(arcPositions, (p * ARC_SEGMENTS + s) * 6 + 3);
+      }
+    });
+    const arcGeometry = track(new THREE.BufferGeometry());
+    arcGeometry.setAttribute('position', new THREE.BufferAttribute(arcPositions, 3));
+    const arcMaterial = transparent(new THREE.LineBasicMaterial({ transparent: true, depthWrite: false }));
+    network.add(new THREE.LineSegments(arcGeometry, arcMaterial));
+    const pointOnArc = (from, to, t, out) => {
+      if (from < to) return curves[`${from}-${to}`].getPoint(t, out);
+      return curves[`${to}-${from}`].getPoint(1 - t, out);
     };
-    const nodeMaterial = track(new THREE.PointsMaterial({ size: 0.22, map: texture, transparent: true, depthWrite: false }));
-    const hubMaterial = track(new THREE.PointsMaterial({ size: 0.62, map: texture, transparent: true, depthWrite: false }));
-    network.add(new THREE.Points(pointsOf(nodes.slice(HUBS.length)), nodeMaterial));
-    const hubPoints = new THREE.Points(pointsOf(nodes.slice(0, HUBS.length)), hubMaterial);
-    network.add(hubPoints);
 
-    // One halo per hub, so a hub can flash when a message reaches it
+    // Agent cores: a glowing faceted core, a wireframe cage, an orbiting ring and a halo
     const flashes = HUBS.map(() => 0);
-    const haloMaterials = HUBS.map((_, i) => {
-      const m = track(new THREE.PointsMaterial({ size: 1.9, map: texture, transparent: true, depthWrite: false }));
-      network.add(new THREE.Points(pointsOf([nodes[i]]), m));
-      return m;
+    const coreGeometry = track(new THREE.IcosahedronGeometry(0.24, 1));
+    const cageSource = new THREE.IcosahedronGeometry(0.34, 0);
+    const cageGeometry = track(new THREE.EdgesGeometry(cageSource));
+    cageSource.dispose();
+    const ringGeometry = track(new THREE.TorusGeometry(0.55, 0.01, 6, 72));
+    const cageMaterial = transparent(new THREE.LineBasicMaterial({ transparent: true, depthWrite: false }));
+    const ringMaterial = transparent(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
+    const cores = HUBS.map((_, i) => {
+      const material = transparent(
+        new THREE.ShaderMaterial({
+          uniforms: { uColor: { value: new THREE.Color() }, uRim: { value: new THREE.Color() }, uOpacity: { value: 1 }, uFlash: { value: 0 } },
+          vertexShader: CORE_VERTEX,
+          fragmentShader: CORE_FRAGMENT,
+          transparent: true,
+          depthWrite: false,
+        }),
+      );
+      const group = new THREE.Group();
+      group.position.copy(nodes[i]);
+      group.add(new THREE.Mesh(coreGeometry, material));
+      const cage = new THREE.LineSegments(cageGeometry, cageMaterial);
+      group.add(cage);
+      const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+      ring.rotation.set(rand() * Math.PI, rand() * Math.PI, 0);
+      group.add(ring);
+      network.add(group);
+      return { material, cage, ring };
     });
+    const haloGeometry = glowGeometry(HUBS.length);
+    HUBS.forEach((_, i) => nodes[i].toArray(haloGeometry.attributes.position.array, i * 3));
+    const haloMaterial = glowMaterial();
+    glowPoints(haloGeometry, haloMaterial, network);
 
-    // Ambient pulses along links, biased toward links that touch a hub
-    const hubEdges = edges.map((e, i) => (e[0] < HUBS.length || e[1] < HUBS.length ? i : -1)).filter((i) => i >= 0);
-    const pickEdge = () => (rand() < 0.65 ? hubEdges[Math.floor(rand() * hubEdges.length)] : Math.floor(rand() * edges.length));
+    // Ambient pulses along the plain links
     const pulseCount = small ? 18 : 34;
-    const pulses = Array.from({ length: pulseCount }, () => ({ edge: pickEdge(), t: rand(), speed: 0.25 + rand() * 0.45, dir: rand() < 0.5 ? 1 : -1 }));
-    const pulsePositions = new Float32Array(pulseCount * 3);
-    const pulseGeometry = track(new THREE.BufferGeometry());
-    pulseGeometry.setAttribute('position', new THREE.BufferAttribute(pulsePositions, 3));
-    const pulseMaterial = track(new THREE.PointsMaterial({ size: 0.34, map: texture, transparent: true, depthWrite: false }));
-    network.add(new THREE.Points(pulseGeometry, pulseMaterial));
+    const pulses = Array.from({ length: pulseCount }, () => ({ edge: Math.floor(rand() * edges.length), t: rand(), speed: 0.25 + rand() * 0.45 }));
+    const pulseGeometry = glowGeometry(pulseCount);
+    pulseGeometry.attributes.aSize.array.fill(0.3);
+    pulseGeometry.attributes.aAlpha.array.fill(1);
+    const pulseMaterial = glowMaterial();
+    glowPoints(pulseGeometry, pulseMaterial, network);
 
-    // Messages between hubs during an agent run
-    const MAX_MESSAGES = 18;
+    // Messages between agents during a run: a comet with a fading tail
+    const MAX_MESSAGES = 12;
+    const TRAIL = 10;
+    const TRAIL_STEP = 0.03;
     const messages = [];
-    const messagePositions = new Float32Array(MAX_MESSAGES * 3).fill(9999);
-    const messageGeometry = track(new THREE.BufferGeometry());
-    messageGeometry.setAttribute('position', new THREE.BufferAttribute(messagePositions, 3));
-    const messageMaterial = track(new THREE.PointsMaterial({ size: 0.55, map: texture, transparent: true, depthWrite: false }));
-    network.add(new THREE.Points(messageGeometry, messageMaterial));
+    const messageGeometry = glowGeometry(MAX_MESSAGES * TRAIL);
+    const messageMaterial = glowMaterial();
+    glowPoints(messageGeometry, messageMaterial, network);
 
-    // ── Section particles ──
-    const particleCount = small ? 900 : 1700;
-    const formationRoot = new THREE.Group();
-    const formation = new THREE.Group();
-    formationRoot.add(formation);
-    scene.add(formationRoot);
-    const targets = {};
-    Object.entries(FORMATIONS).forEach(([name, build]) => {
-      targets[name] = new Float32Array(particleCount * 3);
-      build(particleCount, rand, targets[name]);
+    // ── Section shapes, each placed further along the route ──
+    const perFormation = small ? 1100 : 2600;
+    const formations = [];
+    SECTIONS.forEach(({ formation }, index) => {
+      if (!formation) return;
+      const target = new Float32Array(perFormation * 3);
+      FORMATIONS[formation](perFormation, rand, target);
+      const scatter = new Float32Array(perFormation * 3);
+      const seed = new Float32Array(perFormation);
+      for (let i = 0; i < perFormation; i += 1) {
+        const theta = rand() * Math.PI * 2;
+        const phi = Math.acos(2 * rand() - 1);
+        const r = 4 + rand() * 8;
+        scatter[i * 3] = target[i * 3] + r * Math.sin(phi) * Math.cos(theta);
+        scatter[i * 3 + 1] = target[i * 3 + 1] + r * Math.sin(phi) * Math.sin(theta) * 0.7;
+        scatter[i * 3 + 2] = target[i * 3 + 2] + r * Math.cos(phi);
+        seed[i] = rand();
+      }
+      const geometry = track(new THREE.BufferGeometry());
+      geometry.setAttribute('position', new THREE.BufferAttribute(scatter, 3));
+      geometry.setAttribute('aTarget', new THREE.BufferAttribute(target, 3));
+      geometry.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+      const material = transparent(
+        new THREE.ShaderMaterial({
+          uniforms: {
+            uColor: { value: new THREE.Color() },
+            uAccent: { value: new THREE.Color() },
+            uOpacity: { value: 0.9 },
+            uAssemble: { value: 0 },
+            uSize: { value: small ? 0.085 : 0.07 },
+            uTime,
+            uScale,
+            uFar,
+          },
+          vertexShader: FORMATION_VERTEX,
+          fragmentShader: FORMATION_FRAGMENT,
+          transparent: true,
+          depthWrite: false,
+        }),
+      );
+      const root = new THREE.Group();
+      const spin = new THREE.Group();
+      const points = new THREE.Points(geometry, material);
+      points.frustumCulled = false;
+      spin.add(points);
+      root.add(spin);
+      scene.add(root);
+      formations.push({ index, root, spin, material });
     });
-    const particlePositions = Float32Array.from(targets.cloud);
-    const particleSpeed = Float32Array.from({ length: particleCount }, () => 1.2 + rand() * 2.4);
-    const particleGeometry = track(new THREE.BufferGeometry());
-    particleGeometry.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
-    const particleMaterial = track(new THREE.PointsMaterial({ size: small ? 0.075 : 0.065, map: texture, transparent: true, depthWrite: false }));
-    formation.add(new THREE.Points(particleGeometry, particleMaterial));
+
+    // ── Dust along the whole route ──
+    const dustCount = small ? 900 : 2400;
+    const dustGeometry = glowGeometry(dustCount);
+    const firstZ = VIEW + 6;
+    const lastZ = -(SECTIONS.length - 1) * GAP - 25;
+    for (let i = 0; i < dustCount; i += 1) {
+      const z = firstZ - rand() * (firstZ - lastZ);
+      const f = -z / GAP;
+      const a = rand() * Math.PI * 2;
+      const r = 3.5 + rand() * 13;
+      dustGeometry.attributes.position.array[i * 3] = pathX(f) + Math.cos(a) * r;
+      dustGeometry.attributes.position.array[i * 3 + 1] = pathY(f) + Math.sin(a) * r * 0.7;
+      dustGeometry.attributes.position.array[i * 3 + 2] = z;
+      dustGeometry.attributes.aSize.array[i] = 0.04 + rand() * 0.1;
+      dustGeometry.attributes.aAlpha.array[i] = 0.25 + rand() * 0.65;
+    }
+    const dustMaterial = glowMaterial();
+    glowPoints(dustGeometry, dustMaterial, scene);
 
     // ── Theme ──
     let palette = PALETTE.dark;
-    const networkMaterials = [lineMaterial, nodeMaterial, hubMaterial, pulseMaterial, messageMaterial, ...haloMaterials];
-    const allMaterials = [...networkMaterials, particleMaterial];
+    let dirty = true;
     const applyTheme = () => {
       palette = document.documentElement.classList.contains('dark') ? PALETTE.dark : PALETTE.light;
+      scene.fog.color.setHex(palette.bg);
       lineMaterial.color.setHex(palette.line);
-      nodeMaterial.color.setHex(palette.node);
-      hubMaterial.color.setHex(palette.hub);
-      haloMaterials.forEach((m) => m.color.setHex(palette.halo));
-      pulseMaterial.color.setHex(palette.pulse);
-      messageMaterial.color.setHex(palette.pulse);
-      particleMaterial.color.setHex(palette.particle);
-      allMaterials.forEach((m) => {
-        m.blending = palette.blending;
+      arcMaterial.color.setHex(palette.line);
+      cageMaterial.color.setHex(palette.rim);
+      ringMaterial.color.setHex(palette.ring);
+      nodeMaterial.uniforms.uColor.value.setHex(palette.node);
+      haloMaterial.uniforms.uColor.value.setHex(palette.hub);
+      pulseMaterial.uniforms.uColor.value.setHex(palette.pulse);
+      messageMaterial.uniforms.uColor.value.setHex(palette.pulse);
+      dustMaterial.uniforms.uColor.value.setHex(palette.dust);
+      cores.forEach(({ material }) => {
+        material.uniforms.uColor.value.setHex(palette.hub);
+        material.uniforms.uRim.value.setHex(palette.rim);
+      });
+      formations.forEach(({ material }) => {
+        material.uniforms.uColor.value.setHex(palette.particle);
+        material.uniforms.uAccent.value.setHex(palette.accent);
+      });
+      transparentMaterials.forEach((m) => {
+        m.blending = palette.additive ? THREE.AdditiveBlending : THREE.NormalBlending;
         m.needsUpdate = true;
       });
       dirty = true;
     };
-    let dirty = true;
     applyTheme();
     const themeObserver = new MutationObserver(applyTheme);
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
@@ -330,65 +610,60 @@ export default function Scene() {
     // ── Layout ──
     let width = 1;
     let height = 1;
-    let wide = false;
     const resize = () => {
       width = window.innerWidth;
       height = window.innerHeight;
-      wide = width >= 1024;
+      const wide = width >= 1024;
       renderer.setSize(width, height, false);
+      uScale.value = (height * pixelRatio) / 2;
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
-      networkRoot.position.set(wide ? 4.2 : 0, wide ? 0.9 : 1.6, 0);
+      networkRoot.position.set(wide ? 4.2 : 0, wide ? 1.1 : 1.6, 0);
       networkRoot.scale.setScalar(wide ? 1 : 0.85);
-      formationRoot.position.set(wide ? 3.2 : 0, wide ? -0.3 : 0.5, 0);
-      formationRoot.scale.setScalar(wide ? 1.3 : 0.8);
+      formations.forEach(({ index, root }) => {
+        root.position.set(pathX(index) + (wide ? 3.4 : 0), pathY(index) + (wide ? -0.2 : 0.4), -index * GAP);
+        root.scale.setScalar(wide ? 1.3 : 0.8);
+      });
       dirty = true;
     };
     resize();
     window.addEventListener('resize', resize);
 
-    // ── Which section is on screen ──
-    let sectionIndex = 0;
-    const updateSection = () => {
-      const line = window.innerHeight * 0.5;
-      let index = 0;
-      SECTIONS.forEach(({ id }, i) => {
-        const el = document.getElementById(id);
-        if (el && el.getBoundingClientRect().top <= line) index = i;
-      });
-      if (index !== sectionIndex) {
-        sectionIndex = index;
-        const caption = captionRef.current;
-        if (caption) {
-          caption.textContent = SECTIONS[index].caption;
-          caption.style.opacity = SECTIONS[index].caption ? '1' : '0';
-        }
-      }
+    // ── Scroll → depth ──
+    let targetF = scrollDepth();
+    let camF = reduceMotion ? Math.round(targetF) : targetF;
+    const onScroll = () => {
+      targetF = scrollDepth();
       dirty = true;
     };
-    updateSection();
-    window.addEventListener('scroll', updateSection, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true });
 
-    // ── Pointer: tilt, hub hover and click ──
+    // ── Pointer: parallax, hub hover and click ──
     const pointer = { x: 0, y: 0 };
-    const ndc = new THREE.Vector2();
-    const raycaster = new THREE.Raycaster();
-    raycaster.params.Points.threshold = 0.45;
-    let hoveredHub = -1;
+    const smoothPointer = { x: 0, y: 0 };
+    const hubScreen = HUBS.map(() => ({ x: -1e4, y: -1e4, visible: false }));
     let networkFade = 1;
-    const hubAt = (e) => {
+    let hoveredHub = -1;
+    const hubAt = (x, y) => {
       if (networkFade < 0.5) return -1;
-      ndc.set((e.clientX / width) * 2 - 1, -(e.clientY / height) * 2 + 1);
-      raycaster.setFromCamera(ndc, camera);
-      const hit = raycaster.intersectObject(hubPoints)[0];
-      return hit ? hit.index : -1;
+      let best = -1;
+      let bestDistance = 30; // px
+      hubScreen.forEach((s, i) => {
+        if (!s.visible) return;
+        const d = Math.hypot(s.x - x, s.y - y);
+        if (d < bestDistance) {
+          bestDistance = d;
+          best = i;
+        }
+      });
+      return best;
     };
+    const overUi = (e) => e.target.closest && e.target.closest('a, button, input, [role="dialog"], aside, header');
     const onPointerMove = (e) => {
       pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
       pointer.y = (e.clientY / window.innerHeight) * 2 - 1;
       if (e.pointerType === 'mouse') {
-        const overUi = e.target.closest && e.target.closest('a, button, input, [role="dialog"]');
-        const hub = overUi ? -1 : hubAt(e);
+        const hub = overUi(e) ? -1 : hubAt(e.clientX, e.clientY);
         if (hub !== hoveredHub) {
           hoveredHub = hub;
           document.documentElement.style.cursor = hub >= 0 ? 'pointer' : '';
@@ -397,150 +672,192 @@ export default function Scene() {
       dirty = true;
     };
     const onClick = (e) => {
-      if (e.target.closest && e.target.closest('a, button, input, [role="dialog"]')) return;
-      const hub = hubAt(e);
+      if (overUi(e)) return;
+      const hub = hubAt(e.clientX, e.clientY);
       if (hub >= 0) emit(AGENT_RUN, { from: HUBS[hub] });
     };
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('click', onClick);
 
-    // ── Agent steps → messages between hubs ──
+    // ── Agent steps → comets between agents ──
     const onStep = (e) => {
       const { from, to } = e.detail || {};
       const toIndex = HUBS.indexOf(to);
       if (toIndex < 0) return;
       const fromIndex = HUBS.indexOf(from);
-      if (fromIndex < 0 || reduceMotion) {
+      if (fromIndex < 0 || fromIndex === toIndex || reduceMotion) {
         flashes[toIndex] = 1;
       } else {
-        for (let k = 0; k < 3; k += 1) {
-          if (messages.length >= MAX_MESSAGES) messages.shift();
-          messages.push({ from: fromIndex, to: toIndex, t: -k * 0.12, speed: 1.6 });
-        }
+        if (messages.length >= MAX_MESSAGES) messages.shift();
+        messages.push({ from: fromIndex, to: toIndex, t: 0, arrived: false });
       }
       dirty = true;
     };
     window.addEventListener(AGENT_STEP, onStep);
 
     // ── Per-frame updates ──
-    const hubWorld = new THREE.Vector3();
-    const updateLabels = () => {
-      HUBS.forEach((_, i) => {
-        const el = labelRefs.current[i];
-        if (!el) return;
-        hubWorld.copy(nodes[i]).applyMatrix4(network.matrixWorld).project(camera);
-        const x = (hubWorld.x * 0.5 + 0.5) * width;
-        const y = (-hubWorld.y * 0.5 + 0.5) * height;
-        el.style.transform = `translate3d(${x + 12}px, ${y - 9}px, 0)`;
-        el.style.opacity = hubWorld.z < 1 ? String(networkFade) : '0';
-        el.classList.toggle('is-active', flashes[i] > 0.25 || hoveredHub === i);
-      });
-    };
-
-    const updatePulses = (dt) => {
+    const tmp = new THREE.Vector3();
+    const updateNetwork = (dt) => {
+      const pos = pulseGeometry.attributes.position.array;
       pulses.forEach((p, i) => {
         p.t += p.speed * dt;
         if (p.t >= 1) {
           p.t = 0;
-          p.edge = pickEdge();
-          p.dir = rand() < 0.5 ? 1 : -1;
+          p.edge = Math.floor(rand() * edges.length);
         }
         const [a, b] = edges[p.edge];
-        const from = p.dir === 1 ? nodes[a] : nodes[b];
-        const to = p.dir === 1 ? nodes[b] : nodes[a];
-        pulsePositions[i * 3] = from.x + (to.x - from.x) * p.t;
-        pulsePositions[i * 3 + 1] = from.y + (to.y - from.y) * p.t;
-        pulsePositions[i * 3 + 2] = from.z + (to.z - from.z) * p.t;
+        tmp.lerpVectors(nodes[a], nodes[b], p.t).toArray(pos, i * 3);
       });
       pulseGeometry.attributes.position.needsUpdate = true;
 
+      const mPos = messageGeometry.attributes.position.array;
+      const mSize = messageGeometry.attributes.aSize.array;
+      const mAlpha = messageGeometry.attributes.aAlpha.array;
+      mAlpha.fill(0);
       for (let i = messages.length - 1; i >= 0; i -= 1) {
         const m = messages[i];
-        m.t += m.speed * dt;
-        if (m.t >= 1) {
+        m.t += dt * 0.9;
+        if (!m.arrived && m.t >= 1) {
+          m.arrived = true;
           flashes[m.to] = 1;
-          messages.splice(i, 1);
         }
+        if (m.t - TRAIL * TRAIL_STEP > 1) messages.splice(i, 1);
       }
-      messagePositions.fill(9999);
       messages.forEach((m, i) => {
-        const t = Math.max(0, m.t);
-        const a = nodes[m.from];
-        const b = nodes[m.to];
-        const lift = Math.sin(t * Math.PI) * 0.8; // arc between hubs
-        messagePositions[i * 3] = a.x + (b.x - a.x) * t;
-        messagePositions[i * 3 + 1] = a.y + (b.y - a.y) * t + lift;
-        messagePositions[i * 3 + 2] = a.z + (b.z - a.z) * t + lift * 0.5;
+        for (let k = 0; k < TRAIL; k += 1) {
+          const tk = m.t - k * TRAIL_STEP;
+          const slot = i * TRAIL + k;
+          if (tk < 0 || tk > 1) continue;
+          pointOnArc(m.from, m.to, tk, tmp).toArray(mPos, slot * 3);
+          const fade = 1 - k / TRAIL;
+          mSize[slot] = 0.12 + 0.48 * fade;
+          mAlpha[slot] = fade ** 1.6;
+        }
       });
       messageGeometry.attributes.position.needsUpdate = true;
+      messageGeometry.attributes.aSize.needsUpdate = true;
+      messageGeometry.attributes.aAlpha.needsUpdate = true;
+
+      const hSize = haloGeometry.attributes.aSize.array;
+      const hAlpha = haloGeometry.attributes.aAlpha.array;
+      cores.forEach(({ material, cage, ring }, i) => {
+        const f = flashes[i];
+        material.uniforms.uFlash.value = f;
+        material.uniforms.uOpacity.value = networkFade;
+        cage.rotation.y += dt * 0.4;
+        ring.rotation.x += dt * (0.5 + i * 0.07);
+        ring.scale.setScalar(1 + f * 0.8);
+        hSize[i] = 1.6 + f * 2.4;
+        hAlpha[i] = 0.22 + f * 0.6;
+      });
+      haloGeometry.attributes.aSize.needsUpdate = true;
+      haloGeometry.attributes.aAlpha.needsUpdate = true;
     };
 
-    const morph = (dt) => {
-      const target = targets[SECTIONS[sectionIndex].formation];
-      const instant = reduceMotion;
-      let moving = false;
-      for (let i = 0; i < particleCount; i += 1) {
-        const k = instant ? 1 : Math.min(1, dt * particleSpeed[i]);
-        for (let c = 0; c < 3; c += 1) {
-          const j = i * 3 + c;
-          const d = target[j] - particlePositions[j];
-          if (d > 0.001 || d < -0.001) moving = true;
-          particlePositions[j] += d * k;
-        }
+    const updateLabels = () => {
+      HUBS.forEach((_, i) => {
+        tmp.copy(nodes[i]).applyMatrix4(network.matrixWorld).project(camera);
+        const visible = tmp.z < 1 && networkFade > 0.05;
+        const x = (tmp.x * 0.5 + 0.5) * width;
+        const y = (-tmp.y * 0.5 + 0.5) * height;
+        hubScreen[i] = { x, y, visible };
+        const el = labelRefs.current[i];
+        if (!el) return;
+        el.style.transform = `translate3d(${x + 16}px, ${y - 9}px, 0)`;
+        el.style.opacity = visible ? String(networkFade) : '0';
+        el.classList.toggle('is-active', flashes[i] > 0.25 || hoveredHub === i);
+      });
+    };
+
+    let lastCaption = -1;
+    let lastDepth = '';
+    const updateReadouts = () => {
+      const index = Math.round(camF);
+      if (index !== lastCaption && captionRef.current) {
+        lastCaption = index;
+        captionRef.current.textContent = SECTIONS[index].caption;
+        captionRef.current.style.opacity = SECTIONS[index].caption ? '1' : '0';
       }
-      if (moving) particleGeometry.attributes.position.needsUpdate = true;
-      return moving;
+      const depth = camF * GAP;
+      const text = depth < 0.05 ? 'z 0.0' : `z −${depth.toFixed(1)}`;
+      if (text !== lastDepth) {
+        lastDepth = text;
+        const el = document.getElementById(DEPTH_ID);
+        if (el) el.textContent = text;
+      }
     };
 
     const clock = new THREE.Clock();
     let frame = 0;
+    let warp = 0;
     const tick = () => {
       frame = requestAnimationFrame(tick);
       const dt = Math.min(clock.getDelta(), 0.05);
       if (document.hidden) return;
-      const elapsed = clock.elapsedTime;
 
-      const inHero = sectionIndex === 0;
-      const fadeTarget = inHero ? 1 : 0;
-      networkFade = reduceMotion ? fadeTarget : networkFade + (fadeTarget - networkFade) * Math.min(1, dt * 4);
-      networkRoot.visible = networkFade > 0.01;
+      const previousF = camF;
+      if (reduceMotion) {
+        camF = Math.round(targetF);
+      } else {
+        camF += (targetF - camF) * Math.min(1, dt * 3.2);
+        if (Math.abs(targetF - camF) < 0.0005) camF = targetF;
+        uTime.value += dt;
+      }
+      const speed = dt > 0 ? Math.abs(camF - previousF) / dt : 0;
+      warp += (Math.min(speed, 2) - warp) * Math.min(1, dt * 6);
 
-      let moving = morph(dt);
+      let flashing = false;
       for (let i = 0; i < flashes.length; i += 1) {
         if (flashes[i] > 0) {
           flashes[i] = Math.max(0, flashes[i] - dt * 1.4);
-          moving = true;
+          flashing = true;
         }
       }
-      if (messages.length) moving = true;
-
-      if (reduceMotion && !dirty && !moving) return; // still frame until something changes
+      // With reduced motion, draw only when something changed
+      if (reduceMotion && !dirty && !flashing && camF === previousF) return;
       dirty = false;
 
+      // Camera: on the route, nudged by the pointer, banking into the curve
       if (!reduceMotion) {
-        network.rotation.y = elapsed * 0.06 + pointer.x * 0.35;
-        network.rotation.x += (pointer.y * 0.22 - network.rotation.x) * 0.05;
-        formation.rotation.y = elapsed * 0.12 + pointer.x * 0.3;
-        formation.rotation.x += (pointer.y * 0.15 - formation.rotation.x) * 0.05;
-        updatePulses(dt);
-      } else {
-        updatePulses(0);
+        smoothPointer.x += (pointer.x - smoothPointer.x) * 0.05;
+        smoothPointer.y += (pointer.y - smoothPointer.y) * 0.05;
+      }
+      const cz = VIEW - camF * GAP;
+      camera.position.set(pathX(camF) + smoothPointer.x * 0.6, pathY(camF) - smoothPointer.y * 0.4, cz);
+      camera.lookAt(pathX(camF + 0.2), pathY(camF + 0.2), cz - VIEW);
+      camera.rotateZ((pathX(camF + 0.1) - pathX(camF)) * -0.25);
+      camera.fov = 55 + warp * 7;
+      camera.updateProjectionMatrix();
+
+      // Network: fades as the camera flies past it
+      networkFade = 1 - smoothstep(0.15, 0.7, camF);
+      networkRoot.visible = networkFade > 0.01;
+      if (networkRoot.visible) {
+        network.rotation.y = uTime.value * 0.06 + smoothPointer.x * 0.35;
+        network.rotation.x += (smoothPointer.y * 0.22 - network.rotation.x) * 0.05;
+        updateNetwork(reduceMotion ? 0 : dt);
+        lineMaterial.opacity = palette.lineOpacity * networkFade;
+        arcMaterial.opacity = palette.arcOpacity * networkFade;
+        cageMaterial.opacity = 0.5 * networkFade;
+        ringMaterial.opacity = 0.45 * networkFade;
+        nodeMaterial.uniforms.uOpacity.value = networkFade;
+        haloMaterial.uniforms.uOpacity.value = networkFade;
+        pulseMaterial.uniforms.uOpacity.value = networkFade;
+        messageMaterial.uniforms.uOpacity.value = networkFade;
       }
 
-      lineMaterial.opacity = palette.lineOpacity * networkFade;
-      nodeMaterial.opacity = networkFade;
-      hubMaterial.opacity = networkFade;
-      pulseMaterial.opacity = networkFade;
-      messageMaterial.opacity = networkFade;
-      haloMaterials.forEach((m, i) => {
-        m.opacity = (0.18 + flashes[i] * 0.55) * networkFade;
-        m.size = 1.9 + flashes[i] * 2.4;
+      // Shapes: assembled at their own section, scattered before and after it
+      formations.forEach(({ index, spin, material }) => {
+        material.uniforms.uAssemble.value = 1 - smoothstep(0, 0.85, Math.abs(camF - index));
+        spin.rotation.y = uTime.value * 0.12 + index + smoothPointer.x * 0.3;
+        spin.rotation.x = smoothPointer.y * 0.15;
       });
-      // Dim the particles behind the hero text and section content
-      particleMaterial.opacity = palette.particleOpacity * (inHero ? 0.45 : wide ? 0.85 : 0.4);
+
+      dustMaterial.uniforms.uOpacity.value = palette.dustOpacity + Math.min(warp * 0.35, 0.4);
 
       renderer.render(scene, camera);
       updateLabels();
+      updateReadouts();
     };
     tick();
 
@@ -548,7 +865,7 @@ export default function Scene() {
       cancelAnimationFrame(frame);
       themeObserver.disconnect();
       window.removeEventListener('resize', resize);
-      window.removeEventListener('scroll', updateSection);
+      window.removeEventListener('scroll', onScroll);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('click', onClick);
       window.removeEventListener(AGENT_STEP, onStep);
