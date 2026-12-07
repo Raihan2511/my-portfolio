@@ -23,7 +23,11 @@ export default function Document() {
         <meta property="og:title" content="Raihan Uddin — AI/ML Engineer" />
         <meta property="og:description" content={DESCRIPTION} />
         <meta property="og:type" content="website" />
-        <meta property="og:image" content="/images/raihan_profile.jpg" />
+        {/* 1200x630 share card. Relative for now: LinkedIn/X need an absolute URL once the domain is known. */}
+        <meta property="og:image" content="/images/og.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta name="twitter:card" content="summary_large_image" />
         <link rel="icon" href="/favicon.ico" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
