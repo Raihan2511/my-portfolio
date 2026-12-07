@@ -1,11 +1,9 @@
 // A system's data flow drawn as a small pipeline on a grid, with a pulse moving along each
-// link. Used for projects without a screenshot and for the featured build in Experience.
-export default function FlowDiagram({ steps, className = '', compact = false }) {
-  const box = compact
-    ? 'h-11 min-w-[2.5rem] px-1 text-[8.5px] sm:min-w-[3rem] sm:text-[9px]'
-    : 'h-14 min-w-[2.75rem] px-1.5 text-[9px] sm:min-w-[3.5rem] sm:px-2 sm:text-[10px]';
+// link. Used for the featured build in Experience.
+export default function FlowDiagram({ steps, className = '' }) {
+  const box = 'h-14 min-w-[2.75rem] px-1.5 text-[9px] sm:min-w-[3.5rem] sm:px-2 sm:text-[10px]';
   return (
-    <div className={`bg-grid flex min-w-0 items-center justify-center bg-zinc-50 dark:bg-zinc-900/60 ${compact ? 'p-3' : 'p-4 sm:p-6'} ${className}`}>
+    <div className={`bg-grid flex min-w-0 items-center justify-center bg-zinc-50 p-4 sm:p-6 dark:bg-zinc-900/60 ${className}`}>
       <ol className="flex w-full max-w-md items-center justify-between" aria-label={`Pipeline: ${steps.join(' to ')}`}>
         {steps.map((step, i) => (
           <li key={step} className="flex flex-1 items-center last:flex-none">

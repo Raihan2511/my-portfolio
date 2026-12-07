@@ -4,11 +4,12 @@ import { FaGithub } from 'react-icons/fa6';
 import Section from './Section';
 import Reveal from './Reveal';
 import TiltCard from './TiltCard';
-import FlowDiagram from './FlowDiagram';
+import { HybridMerge, RecallDumbbell, TerminalSession, ToolCallCard, VoiceWave } from './ProjectVisuals';
 import { SITE } from '../lib/site';
 
 // Open-source projects in a bento grid: the first one is wide (screenshot beside the text),
 // the rest are compact cards, and the smaller projects share the last cell.
+// Cards without a screenshot get their own small visual (ProjectVisuals.js).
 // Work done at Rezolve AI lives in Experience, not here.
 const PROJECTS = [
   {
@@ -25,7 +26,7 @@ const PROJECTS = [
     kind: 'Voice AI',
     description:
       'Real-time, voice-to-voice AI technical interviewer. A Pipecat pipeline streams speech-to-text → LLM → text-to-speech over LiveKit WebRTC, with a Django and Celery control plane.',
-    flow: ['voice', 'STT', 'LLM', 'TTS'],
+    visual: VoiceWave,
     tech: ['Pipecat', 'LiveKit', 'Deepgram', 'Django'],
     github: 'https://github.com/Raihan2511/codevoice',
   },
@@ -33,8 +34,8 @@ const PROJECTS = [
     title: 'Agentic SpeedRAG',
     kind: 'Retrieval',
     description:
-      'Retrieve first, reason later: a semantic router fans queries out to vector (Qdrant + SigLIP) and keyword (PostgreSQL) search, fuses them with reciprocal rank fusion, then an LLM answers.',
-    flow: ['router', 'hybrid', 'RRF', 'LLM'],
+      'Retrieve first, reason later: a semantic router sends visual queries to vector (Qdrant + SigLIP) and keyword (PostgreSQL) search in parallel, fuses them with reciprocal rank fusion, then an LLM answers.',
+    visual: HybridMerge,
     tech: ['Qdrant', 'SigLIP', 'PostgreSQL', 'ONNX'],
     github: 'https://github.com/Raihan2511/AgenticSpeedRAG',
   },
@@ -42,14 +43,35 @@ const PROJECTS = [
     title: 'ToolForge-LLM',
     kind: 'Fine-tuning',
     description:
-      'Fine-tuning an open LLM for function calling on a blend of xLAM and UltraChat data, so the model calls tools reliably without losing natural conversation.',
-    flow: ['data mix', 'tune', 'model', 'tools'],
-    tech: ['PyTorch', 'Hugging Face', 'Tool calling'],
+      'LoRA fine-tune of Qwen2.5-7B-Instruct with Unsloth on a blend of xLAM function-calling and UltraChat data, so it emits clean JSON tool calls without losing natural conversation. Served with vLLM.',
+    visual: ToolCallCard,
+    tech: ['Qwen2.5-7B', 'LoRA', 'Unsloth', 'vLLM'],
     github: 'https://github.com/Raihan2511/ToolForge-LLM',
+  },
+  {
+    title: 'MedXpert',
+    kind: 'Multimodal',
+    description:
+      'Radiology assistant: CLIP fine-tuned on MIMIC-CXR retrieves similar cases for an X-ray or a question, BLIP captions the image, and Gemini writes a structured diagnostic summary in a Streamlit app.',
+    visual: RecallDumbbell,
+    tech: ['CLIP', 'BLIP', 'MIMIC-CXR', 'Gemini', 'Streamlit'],
+    github: 'https://github.com/Raihan2511/MedXpert',
+  },
+  {
+    // A fork of the AIOS LSFS research code; Raihan's work is on the my-new-branch branch.
+    title: 'AIOS-LSFS, extended',
+    kind: 'LLM file system',
+    wide: true,
+    description:
+      'Extended the open-source LLM-based semantic file system from the AIOS project (ICLR 2025 paper). Natural-language commands can now lock a file for a set time, roll back to a point in time, restrict permissions, move files and run Python — all on a local Qwen2.5-7B through Ollama.',
+    visual: TerminalSession,
+    tech: ['AIOS', 'Ollama', 'Qwen2.5-7B', 'Python', 'Redis'],
+    github: 'https://github.com/Raihan2511/AIOS-LSFS_local/tree/my-new-branch',
   },
 ];
 
 const MORE = [
+  { title: 'claude-kit', text: 'Claude Code plugin: 13 agents, 9 commands and safety gates, installed once for every project.', href: 'https://github.com/Raihan2511/claude-kit' },
   { title: 'ChatRAG', text: 'Full-stack RAG for PDF Q&A with persistent chats.', href: 'https://github.com/Raihan2511/ChatRAG', live: 'https://chatrag-9hi5etpa4vsfmtdcrpc64i.streamlit.app/' },
   { title: 'ShopLens', text: 'Fashion search from a photo: YOLOS detection + Fashion-CLIP.', href: 'https://github.com/Raihan2511/ShopLens-AI-Shopping-Assistant' },
   { title: 'Medical watermarking', text: 'DWT, histogram shifting and Arnold’s Cat Map for scans.', href: 'https://github.com/Raihan2511/steganography' },
@@ -95,7 +117,8 @@ function Visual({ project, wide }) {
       </div>
     );
   }
-  return <FlowDiagram compact steps={project.flow} className="h-32 border-b border-zinc-200 dark:border-white/10" />;
+  const Custom = project.visual;
+  return <Custom />;
 }
 
 function ProjectCard({ project, index, wide = false }) {
@@ -167,18 +190,18 @@ export default function Projects() {
       index="02"
       eyebrow="Projects"
       title="Selected work"
-      intro="Open-source systems I've designed and built end to end — agents, voice, retrieval and model training."
+      intro="Open-source systems I've designed and built — agents, voice, retrieval, multimodal models and model training."
     >
       <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         <Reveal as="li" className="md:col-span-2">
           <ProjectCard project={first} index={0} wide />
         </Reveal>
         {rest.map((project, i) => (
-          <Reveal as="li" key={project.title} delay={((i + 1) % 3) * 70}>
-            <ProjectCard project={project} index={i + 1} />
+          <Reveal as="li" key={project.title} delay={((i + 1) % 3) * 70} className={project.wide ? 'md:col-span-2' : ''}>
+            <ProjectCard project={project} index={i + 1} wide={project.wide} />
           </Reveal>
         ))}
-        <Reveal as="li" delay={140}>
+        <Reveal as="li" delay={140} className="md:col-span-2 lg:col-span-1">
           <MoreCard />
         </Reveal>
       </ul>

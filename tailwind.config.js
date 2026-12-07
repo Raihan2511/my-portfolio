@@ -17,6 +17,13 @@ module.exports = {
           '0%': { opacity: '0', transform: 'translateY(16px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
         },
+        wave: {
+          '0%, 100%': { transform: 'scaleY(0.35)' },
+          '50%': { transform: 'scaleY(1)' },
+        },
+        dash: {
+          to: { strokeDashoffset: '-14' },
+        },
         'scene-in': {
           '0%': { opacity: '0' },
           '100%': { opacity: '1' },
@@ -32,6 +39,8 @@ module.exports = {
         rise: 'rise 0.8s cubic-bezier(0.22, 1, 0.36, 1) both',
         'scene-in': 'scene-in 1.6s ease-out both',
         flow: 'flow 2s linear infinite',
+        wave: 'wave 1.1s ease-in-out infinite',
+        dash: 'dash 0.9s linear infinite',
       },
     },
   },
