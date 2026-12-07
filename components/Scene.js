@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { AGENT_RUN, AGENT_STEP, DEPTH_ID, HUBS, emit } from '../lib/events';
+import { AGENT_RUN, AGENT_STEP, DEPTH_ID, HUBS, STAGE_ID, emit } from '../lib/events';
 
 // One fixed three.js scene behind the whole page, laid out as a journey into depth.
 //
@@ -29,7 +29,7 @@ import { AGENT_RUN, AGENT_STEP, DEPTH_ID, HUBS, emit } from '../lib/events';
 // cuts to each section and frames are drawn only when something changes.
 
 const SECTIONS = [
-  { id: 'top', formation: null, caption: '' },
+  { id: 'top', formation: null, caption: 'network — agents at work' },
   { id: 'experience', formation: 'layers', caption: 'layers — the production stack' },
   { id: 'projects', formation: 'chain', caption: 'chain — proof of work' },
   { id: 'skills', formation: 'sphere', caption: 'sphere — the toolkit' },
@@ -389,7 +389,6 @@ function scrollDepth() {
 export default function Scene() {
   const canvasRef = useRef(null);
   const labelRefs = useRef([]);
-  const captionRef = useRef(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -539,7 +538,7 @@ export default function Scene() {
       ring.rotation.set(rand() * Math.PI, rand() * Math.PI, 0);
       group.add(ring);
       network.add(group);
-      return { material, cage, ring };
+      return { group, material, cage, ring };
     });
     const haloGeometry = glowGeometry(HUBS.length);
     HUBS.forEach((_, i) => nodes[i].toArray(haloGeometry.attributes.position.array, i * 3));
@@ -731,8 +730,11 @@ export default function Scene() {
         composer.setPixelRatio(pixelRatio);
         composer.setSize(width, height);
       }
-      networkRoot.position.set(wide ? 3.6 : 0, wide ? 1.6 : 1.6, 0);
-      networkRoot.scale.setScalar(wide ? 1 : 0.85);
+      // On narrower desktops (1024–1440) pull the network in and shrink it so the hub labels
+      // stay on screen beside the sidebar
+      const room = wide ? THREE.MathUtils.clamp((width - 1024) / (1440 - 1024), 0, 1) : 0;
+      networkRoot.position.set(wide ? THREE.MathUtils.lerp(2.7, 3.6, room) : 0, 1.6, 0);
+      networkRoot.scale.setScalar(wide ? THREE.MathUtils.lerp(0.86, 1, room) : 0.85);
       formations.forEach(({ index, root }) => {
         root.position.set(pathX(index) + (wide ? 3.4 : 0), pathY(index) + (wide ? -0.2 : 0.4), -index * GAP);
         root.scale.setScalar(wide ? 1.3 : 0.8);
@@ -838,10 +840,15 @@ export default function Scene() {
         if (m.t < 1) arcBetween(m.from, m.to).glow = 1;
         if (m.t - TRAIL * TRAIL_STEP > 1) messages.splice(i, 1);
       }
-      Object.values(arcs).forEach((arc) => {
+      // Hovering a hub lights its own links and dims the rest a little
+      Object.entries(arcs).forEach(([key, arc]) => {
         arc.glow = Math.max(0, arc.glow - dt * 0.9);
-        arc.material.color.copy(lineColor).lerp(pulseColor, arc.glow);
-        arc.material.opacity = (palette.arcOpacity + arc.glow * 0.55) * networkFade;
+        const [a, b] = key.split('-').map(Number);
+        const linked = hoveredHub === a || hoveredHub === b;
+        const glow = linked ? Math.max(arc.glow, 0.6) : arc.glow;
+        const dim = hoveredHub >= 0 && !linked ? 0.55 : 1;
+        arc.material.color.copy(lineColor).lerp(pulseColor, glow);
+        arc.material.opacity = (palette.arcOpacity + glow * 0.55) * networkFade * dim;
       });
       messages.forEach((m, i) => {
         for (let k = 0; k < TRAIL; k += 1) {
@@ -860,8 +867,10 @@ export default function Scene() {
 
       const hSize = haloGeometry.attributes.aSize.array;
       const hAlpha = haloGeometry.attributes.aAlpha.array;
-      cores.forEach(({ material, cage, ring }, i) => {
+      cores.forEach(({ group, material, cage, ring }, i) => {
         const f = flashes[i];
+        const scale = THREE.MathUtils.lerp(group.scale.x, hoveredHub === i ? 1.18 : 1, Math.min(1, dt * 10));
+        group.scale.setScalar(scale);
         material.uniforms.uFlash.value = f;
         material.uniforms.uOpacity.value = networkFade;
         cage.rotation.y += dt * 0.4;
@@ -893,10 +902,12 @@ export default function Scene() {
     let lastDepth = '';
     const updateReadouts = () => {
       const index = Math.min(SECTIONS.length - 1, Math.max(0, Math.round(camF)));
-      if (index !== lastCaption && captionRef.current) {
-        lastCaption = index;
-        captionRef.current.textContent = SECTIONS[index].caption;
-        captionRef.current.style.opacity = SECTIONS[index].caption ? '1' : '0';
+      if (index !== lastCaption) {
+        const el = document.getElementById(STAGE_ID);
+        if (el) {
+          lastCaption = index;
+          el.textContent = SECTIONS[index].caption;
+        }
       }
       const depth = camF * GAP;
       const text = depth < 0.05 ? 'z 0.0' : `z −${depth.toFixed(1)}`;
@@ -1040,11 +1051,6 @@ export default function Scene() {
           </span>
         ))}
       </div>
-      <p
-        ref={captionRef}
-        aria-hidden="true"
-        className="pointer-events-none fixed bottom-6 right-8 -z-10 hidden font-mono text-[11px] uppercase tracking-[0.2em] text-teal-700/80 opacity-0 transition-opacity duration-700 lg:block dark:text-teal-300/70"
-      />
     </>
   );
 }

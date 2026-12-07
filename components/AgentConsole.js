@@ -5,9 +5,12 @@ import { AGENT_RUN, AGENT_STEP, emit } from '../lib/events';
 // A simulated agent run. Each step is logged here and announced with AGENT_STEP, which the
 // 3D scene turns into messages flying between hub nodes. Clearly labelled as a simulation:
 // these tasks illustrate how the systems work, they are not live output.
+// `hubs` are the hub nodes that open this run when clicked; any other hub (planner) and the
+// command palette take the next run in turn.
 const RUNS = [
   {
     task: 'Handle a customer call about a delayed order',
+    hubs: ['voice'],
     steps: [
       ['planner', 'split into 3 steps: identify → check → respond'],
       ['voice', 'streaming speech-to-text · intent = order_status'],
@@ -20,6 +23,7 @@ const RUNS = [
   },
   {
     task: 'Compare two retrieval strategies and write a brief',
+    hubs: ['retriever', 'evaluator'],
     steps: [
       ['planner', 'decompose into 4 sub-tasks'],
       ['retriever', 'vector + keyword search · fused with RRF'],
@@ -32,6 +36,7 @@ const RUNS = [
   },
   {
     task: 'Prove what an agent did',
+    hubs: ['tools', 'memory'],
     steps: [
       ['planner', 'capture the run as OpenTelemetry spans'],
       ['tools', 'sign spans with Ed25519 at the source'],
@@ -59,7 +64,8 @@ export default function AgentConsole() {
 
   const start = (fromHub) => {
     clearTimers();
-    const index = nextRun.current;
+    const matched = RUNS.findIndex((r) => r.hubs.includes(fromHub));
+    const index = matched >= 0 ? matched : nextRun.current;
     nextRun.current = (index + 1) % RUNS.length;
     const run = RUNS[index];
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -133,7 +139,7 @@ export default function AgentConsole() {
           <span className="text-teal-700 dark:text-teal-400">task</span> {run.task}
         </p>
       </div>
-      <ol ref={logRef} aria-live="polite" className="h-[172px] space-y-1 overflow-y-auto px-4 py-3 font-mono text-[12px] leading-relaxed">
+      <ol ref={logRef} aria-live="polite" className="h-[172px] space-y-1 overflow-y-auto lg:h-[124px] xl:h-[172px] px-4 py-3 font-mono text-[12px] leading-relaxed">
         {lines.map(({ hub, text }, i) => (
           <li key={`${runIndex}-${i}`} className="flex gap-2 animate-rise [animation-duration:0.35s]">
             <span className="w-[72px] flex-shrink-0 text-teal-700 dark:text-teal-400">{hub}</span>
@@ -149,7 +155,7 @@ export default function AgentConsole() {
       </ol>
 
       <div className="flex items-center justify-between border-t border-zinc-200 px-4 py-2.5 dark:border-white/10">
-        <p className="text-[11px] text-zinc-500">Tip: click a node in the network</p>
+        <p className="text-[11px] text-zinc-500">Click voice, retriever or tools</p>
         <button
           type="button"
           onClick={() => start(null)}

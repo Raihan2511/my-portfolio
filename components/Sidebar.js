@@ -2,7 +2,7 @@ import { FileText, Search } from 'lucide-react';
 import SocialLinks from './SocialLinks';
 import ThemeToggle from './ThemeToggle';
 import { useActiveSection, useScrollProgress } from '../lib/hooks';
-import { DEPTH_ID, PALETTE_OPEN, emit } from '../lib/events';
+import { DEPTH_ID, PALETTE_OPEN, STAGE_ID, emit } from '../lib/events';
 import { NAV_LINKS, SITE } from '../lib/site';
 
 // Desktop navigation (lg and up): a fixed left sidebar with the sections on a vertical track
@@ -72,12 +72,17 @@ export default function Sidebar() {
       </nav>
 
       <div className="mt-auto space-y-4">
-        <p className="flex items-center justify-between font-mono text-[11px] text-zinc-400 dark:text-zinc-500" title="How far the 3D camera has travelled">
-          <span>depth</span>
-          <span id={DEPTH_ID} className="tabular-nums text-teal-700 dark:text-teal-400">
-            z 0.0
-          </span>
-        </p>
+        <div className="rounded-md border border-zinc-200 px-3 py-2 font-mono text-[11px] dark:border-white/10" title="Where the 3D camera is">
+          <p className="flex items-center justify-between text-zinc-400 dark:text-zinc-500">
+            <span>depth</span>
+            <span id={DEPTH_ID} className="tabular-nums text-teal-700 dark:text-teal-400">
+              z 0.0
+            </span>
+          </p>
+          <p id={STAGE_ID} className="mt-1 min-h-[2.6em] leading-snug text-zinc-600 transition-opacity duration-500 dark:text-zinc-300">
+            network — agents at work
+          </p>
+        </div>
         <button
           type="button"
           onClick={() => emit(PALETTE_OPEN)}
