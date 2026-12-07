@@ -10,18 +10,19 @@ import {
   GraduationCap,
   Layers,
   Mail,
-  Play,
   Search,
+  User,
   Send,
   SunMoon,
 } from 'lucide-react';
 import { FaGithub, FaLinkedin, FaXTwitter } from 'react-icons/fa6';
 import { toggleTheme } from './ThemeToggle';
-import { AGENT_RUN, PALETTE_OPEN, emit } from '../lib/events';
+import { PALETTE_OPEN } from '../lib/events';
 import { SITE } from '../lib/site';
 
-// ⌘K / Ctrl+K command palette: jump to a section, run the agent demo, copy the email,
-// switch theme or open a link. Opened from the keyboard or with PALETTE_OPEN (the Nav button).
+// ⌘K / Ctrl+K command palette: jump to a section, copy the email, switch theme or open a
+// link. Opened from the keyboard or with PALETTE_OPEN (the sidebar button). Also owns the
+// global D shortcut that switches the theme.
 
 const go = (id) => () => {
   const el = document.getElementById(id);
@@ -33,20 +34,12 @@ const open = (url) => () => window.open(url, '_blank', 'noopener,noreferrer');
 
 const COMMANDS = [
   { group: 'Go to', label: 'Top', icon: ArrowUp, run: go('top') },
+  { group: 'Go to', label: 'About', icon: User, run: go('about') },
   { group: 'Go to', label: 'Experience', icon: Briefcase, run: go('experience') },
   { group: 'Go to', label: 'Projects', icon: FolderGit2, run: go('projects') },
   { group: 'Go to', label: 'Skills', icon: Layers, run: go('skills') },
   { group: 'Go to', label: 'Education', icon: GraduationCap, run: go('education') },
   { group: 'Go to', label: 'Contact', icon: Send, run: go('contact') },
-  {
-    group: 'Actions',
-    label: 'Run the agent demo',
-    icon: Play,
-    run: () => {
-      go('top')();
-      emit(AGENT_RUN, {});
-    },
-  },
   { group: 'Actions', label: 'Copy email address', icon: Copy, copy: SITE.email },
   { group: 'Actions', label: 'Switch light / dark theme', icon: SunMoon, run: toggleTheme },
   { group: 'Links', label: 'Résumé', icon: FileText, run: open(SITE.resume) },
@@ -89,6 +82,12 @@ export default function CommandPalette() {
         e.preventDefault();
         if (latest.current.isOpen) latest.current.close();
         else latest.current.show();
+        return;
+      }
+      // D switches the theme, unless the visitor is typing or holding a modifier
+      const typing = e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]');
+      if (e.key.toLowerCase() === 'd' && !e.metaKey && !e.ctrlKey && !e.altKey && !typing && !latest.current.isOpen) {
+        toggleTheme();
       }
     };
     const onOpen = () => latest.current.show();

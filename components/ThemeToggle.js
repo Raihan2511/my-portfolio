@@ -5,8 +5,7 @@ import { Moon, Sun } from 'lucide-react';
 // The theme lives in localStorage ('light' | 'dark'); with nothing saved the site is dark,
 // which is the design's primary look. Reading it through useSyncExternalStore (instead of
 // copying it into state inside an effect) keeps every ThemeToggle on the page in sync.
-// pages/_document.js applies the same rule before first paint, so there is no flash, and
-// Scene.js re-colours the 3D scene when the class on <html> changes.
+// pages/_document.js applies the same rule before first paint, so there is no flash.
 const listeners = new Set();
 
 function subscribe(callback) {

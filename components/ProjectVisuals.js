@@ -1,7 +1,7 @@
 // Small header visuals for the project cards, one per project so the grid doesn't repeat
 // itself. Pure CSS/SVG in the zinc + teal palette; every animation stops for reduced motion.
 
-const FRAME = 'bg-grid relative flex h-32 items-center justify-center overflow-hidden border-b border-zinc-200 bg-zinc-50 dark:border-white/10 dark:bg-zinc-900/60';
+const FRAME = 'bg-grid relative flex h-28 items-center justify-center overflow-hidden border-b border-zinc-200 bg-zinc-50 dark:border-white/10 dark:bg-zinc-900/60';
 
 // Fixed bar heights (no Math.random, so server and client render the same thing)
 const BARS = [30, 52, 74, 46, 88, 62, 38, 70, 94, 58, 34, 66, 84, 50, 28, 60, 80, 44, 72, 54, 36, 64, 90, 48, 32, 56, 76, 40];
@@ -9,8 +9,8 @@ const BARS = [30, 52, 74, 46, 88, 62, 38, 70, 94, 58, 34, 66, 84, 50, 28, 60, 80
 // CodeVoice: a live voice waveform over the pipeline it runs through
 export function VoiceWave() {
   return (
-    <div className={`${FRAME} flex-col gap-3`}>
-      <div className="flex h-12 items-center gap-[3px]" aria-hidden="true">
+    <div className={`${FRAME} flex-col gap-2.5`}>
+      <div className="flex h-10 items-center gap-[3px]" aria-hidden="true">
         {BARS.map((h, i) => (
           <span
             key={i}
@@ -154,7 +154,7 @@ const SESSION = [
 
 export function TerminalSession() {
   return (
-    <div className="relative flex h-44 flex-col justify-center overflow-hidden border-b border-zinc-200 bg-zinc-950 px-5 py-4 font-mono text-[11px] leading-relaxed sm:h-auto sm:min-h-[15rem] sm:border-b-0 sm:border-r dark:border-white/10">
+    <div className="relative flex flex-col justify-center overflow-hidden border-b border-zinc-200 bg-zinc-950 px-4 py-3.5 font-mono text-[10.5px] leading-relaxed sm:border-b-0 sm:border-r dark:border-white/10">
       <p className="mb-2 flex items-center justify-between text-[9.5px] uppercase tracking-wider text-zinc-500">
         <span>lsfs terminal · example session</span>
         <span className="flex gap-1.5" aria-hidden="true">

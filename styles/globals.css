@@ -21,7 +21,7 @@
 }
 
 @layer utilities {
-  /* Faint grid used behind project placeholders and diagrams */
+  /* Faint grid, used on the 404 page */
   .bg-grid {
     background-image:
       linear-gradient(to right, rgb(113 113 122 / 0.12) 1px, transparent 1px),
@@ -55,8 +55,7 @@
     transition: none;
   }
 
-  .animate-rise,
-  .animate-scene-in {
+  .animate-rise {
     animation: none !important;
   }
 }
